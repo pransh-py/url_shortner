@@ -1,0 +1,88 @@
+# LOCAL DEVELOPMENT ONLY. Host Python clients need these loopback ports.
+# This is not the production deployment: production data ports stay private.
+name: url-shortner-dev
+
+x-local-service: &local-service
+  restart: "no"
+  networks: [data]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *local-service
+    image: postgres:18.6-bookworm@sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c
+    command: [postgres, -c, max_connections=100]
+    environment:
+      POSTGRES_DB: ${URLSHORT_PG_DB:-url_shortener}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+      APP_DB_USER: ${URLSHORT_PG_USER:-url_shortener_dev}
+    secrets: [pg_superuser_password, pg_app_password]
+    ports:
+      - "127.0.0.1:${URLSHORT_PG_PORT:-15432}:5432"
+    volumes:
+      # PostgreSQL 18's official image uses this parent volume location.
+      - pg-data:/var/lib/postgresql
+      - ./infra/compose/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    mem_limit: 512m
+    cpus: 1.0
+    shm_size: 128m
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U postgres -d "$${POSTGRES_DB}"']
+      interval: 3s
+      timeout: 2s
+      retries: 20
+      start_period: 10s
+
+  redis-cache:
+    <<: *local-service
+    image: redis:8.2.10-alpine@sha256:b51665e66f00759be7c3152ad5ac3c66fb2f619c13ef62dea7cc1f9914524635
+    command: [redis-server, /usr/local/etc/redis/redis.conf]
+    ports:
+      - "127.0.0.1:${URLSHORT_REDIS_CACHE_PORT:-16379}:6379"
+    volumes:
+      - ./infra/compose/redis/cache.conf:/usr/local/etc/redis/redis.conf:ro
+    tmpfs: [/data]
+    mem_limit: 192m
+    cpus: 0.5
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  redis-limits:
+    <<: *local-service
+    image: redis:8.2.10-alpine@sha256:b51665e66f00759be7c3152ad5ac3c66fb2f619c13ef62dea7cc1f9914524635
+    command: [redis-server, /usr/local/etc/redis/redis.conf]
+    ports:
+      - "127.0.0.1:${URLSHORT_REDIS_LIMITS_PORT:-16380}:6379"
+    volumes:
+      - ./infra/compose/redis/limits.conf:/usr/local/etc/redis/redis.conf:ro
+    tmpfs: [/data]
+    mem_limit: 64m
+    cpus: 0.5
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+networks:
+  data:
+    driver: bridge
+
+volumes:
+  pg-data:
+
+secrets:
+  pg_superuser_password:
+    file: ./.local/secrets/pg_superuser_password
+  pg_app_password:
+    # This filename matches Pydantic Settings' URLSHORT_ field prefix.
+    file: ./.local/secrets/URLSHORT_PG_PASSWORD
