@@ -16,5 +16,5 @@ export UV_CACHE_DIR="$project_root/.local/cache/uv"
 .venv/bin/ruff check src tests
 .venv/bin/ruff format --check src tests
 .venv/bin/python -m compileall -q src
-.venv/bin/python -c 'import fastapi, psycopg, redis, uvicorn; from url_shortener import config, doctor; print("Application and dependency imports OK")'
+.venv/bin/python -c 'import fastapi, psycopg, redis, uvicorn; from url_shortener import config, doctor, migrate; print("Application and dependency imports OK")'
 .venv/bin/python -m pytest

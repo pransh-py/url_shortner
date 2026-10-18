@@ -363,6 +363,7 @@ version = "0.0.1"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
+    { name = "idna" },
     { name = "psycopg", extra = ["binary", "pool"] },
     { name = "pydantic-settings" },
     { name = "redis" },
@@ -378,6 +379,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "fastapi", specifier = ">=0.143.2,<0.144" },
+    { name = "idna", specifier = ">=3.20,<4" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.3.6,<3.4" },
     { name = "pydantic-settings", specifier = ">=2.16.0,<2.17" },
     { name = "redis", specifier = ">=8.1.0,<8.2" },
