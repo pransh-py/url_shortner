@@ -37,7 +37,7 @@ import secrets
 directory = Path('.local/secrets')
 directory.mkdir(parents=True, exist_ok=True)
 directory.chmod(0o700)
-for name in ('pg_superuser_password', 'URLSHORT_PG_PASSWORD'):
+for name in ('pg_superuser_password', 'URLSHORT_PG_PASSWORD', 'URLSHORT_LOCAL_FIXTURE_KEY'):
     target = directory / name
     try:
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

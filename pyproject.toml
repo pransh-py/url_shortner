@@ -20,7 +20,7 @@ dependencies = [
 url-shortener-doctor = "url_shortener.doctor:main"
 
 [dependency-groups]
-dev = ["pytest>=9,<10", "ruff>=0.17.1,<0.18"]
+dev = ["httpx>=0.28.1,<0.29", "pytest>=9,<10", "ruff>=0.17.1,<0.18"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/url_shortener"]

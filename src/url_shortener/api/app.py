@@ -1,31 +1,91 @@
 import asyncio
-from contextlib import asynccontextmanager
+from collections import Counter
+from contextlib import AsyncExitStack, asynccontextmanager
 
 import psycopg
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
-from url_shortener.config import load_settings
+from url_shortener.api.admin import router as admin_router
+from url_shortener.api.links import router as links_router
+from url_shortener.api.middleware import SurfaceMiddleware
+from url_shortener.api.problems import Problem, response
+from url_shortener.api.redirect import router as redirect_router
+from url_shortener.config import Settings, load_settings
+from url_shortener.redirector.resolver import Resolver
+from url_shortener.storage.link_cache import LinkCache
 from url_shortener.storage.pool import create_pool
+from url_shortener.storage.rate_limit import CreationLimiter
+from url_shortener.storage.redis_guard import Breaker, create_redis
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    pool = create_pool(load_settings())
-    await pool.open(wait=False)
-    app.state.pool = pool
-
-    try:
+    settings = app.state.settings
+    async with AsyncExitStack() as cleanup:
+        pool = create_pool(settings)
+        await pool.open(wait=False)
+        cleanup.push_async_callback(pool.close)
+        app.state.pool = pool
+        redirect_pool = create_pool(settings, redirect=True)
+        await redirect_pool.open(wait=False)
+        cleanup.push_async_callback(redirect_pool.close)
+        app.state.redirect_pool = redirect_pool
+        app.state.redis_cache = create_redis(settings, "cache")
+        cleanup.push_async_callback(app.state.redis_cache.aclose)
+        app.state.redis_limits = create_redis(settings, "limits")
+        cleanup.push_async_callback(app.state.redis_limits.aclose)
+        app.state.cache_guard = Breaker(app.state.metrics, kind="cache")
+        app.state.limits_guard = Breaker(app.state.metrics, kind="limits")
+        app.state.limiter = CreationLimiter(
+            app.state.redis_limits, app.state.limits_guard, app.state.metrics
+        )
+        app.state.cache = LinkCache(app.state.redis_cache, app.state.cache_guard, app.state.metrics)
+        app.state.resolver = Resolver(
+            redirect_pool, settings, app.state.metrics, cache=app.state.cache
+        )
+        cleanup.push_async_callback(app.state.resolver.close)
         yield
-    finally:
-        await pool.close()
 
 
-def create_app() -> FastAPI:
+def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="URL shortener management API",
         lifespan=lifespan,
     )
+
+    app.state.settings = load_settings() if settings is None else settings
+    app.state.metrics = Counter()
+    app.add_middleware(SurfaceMiddleware, settings=app.state.settings, state=app.state)
+
+    @app.exception_handler(Problem)
+    async def problem_handler(request, error):
+        return response(error)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request, error):
+        codes = {404: "not_found", 405: "method_not_allowed"}
+        detail = (
+            "The requested resource was not found."
+            if error.status_code == 404
+            else "The HTTP request could not be handled."
+        )
+        result = response(
+            Problem(error.status_code, codes.get(error.status_code, "http_error"), detail)
+        )
+        for name, value in (error.headers or {}).items():
+            if name.lower() == "allow":
+                result.headers["Allow"] = value
+        return result
+
+    @app.exception_handler(RequestValidationError)
+    async def request_error(request, error):
+        return response(Problem(422, "validation_failed", "The request contains invalid fields."))
+
+    app.include_router(links_router)
+    app.include_router(admin_router)
 
     @app.get("/livez")
     async def livez() -> dict[str, str]:
@@ -56,6 +116,7 @@ def create_app() -> FastAPI:
             headers={"Cache-Control": "no-store"},
         )
 
+    app.include_router(redirect_router)
     return app
 
 

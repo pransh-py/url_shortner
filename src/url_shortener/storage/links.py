@@ -52,3 +52,55 @@ async def insert_new_link(
             if stored is not None:
                 return stored
     raise CodeSpaceExhausted("No free short code after 5 attempts.")
+
+
+async def load_owned_link(connection, link_id: UUID, owner_id: UUID) -> StoredLink | None:
+    async with connection.cursor(row_factory=class_row(StoredLink)) as cursor:
+        await cursor.execute(
+            "SELECT id, code, target_url, state, expires_at, version, created_at "
+            "FROM links.links WHERE id = %s AND owner_id = %s",
+            (link_id, owner_id),
+        )
+        return await cursor.fetchone()
+
+
+async def load_link_for_update(
+    connection, link_id: UUID, *, owner_id: UUID | None
+) -> StoredLink | None:
+    """An unfiltered lookup (owner_id=None) is reserved for authenticated admin mutations."""
+    if connection.info.transaction_status != TransactionStatus.INTRANS:
+        raise RuntimeError("Link locking needs the caller's open transaction")
+    query = (
+        "SELECT id, code, target_url, state, expires_at, version, created_at "
+        "FROM links.links WHERE id = %s"
+    )
+    params = (link_id,)
+    if owner_id is not None:
+        query += " AND owner_id = %s"
+        params += (owner_id,)
+    async with connection.cursor(row_factory=class_row(StoredLink)) as cursor:
+        await cursor.execute(query + " FOR UPDATE", params)
+        return await cursor.fetchone()
+
+
+async def apply_lifecycle_change(
+    connection, current: StoredLink, *, state: str, expires_at: datetime | None
+) -> StoredLink:
+    """The caller holds FOR UPDATE; no-op changes preserve the current version."""
+    if connection.info.transaction_status != TransactionStatus.INTRANS:
+        raise RuntimeError("Lifecycle updates need the caller's open transaction")
+    if (current.state, current.expires_at) == (state, expires_at):
+        return current
+    async with connection.cursor(row_factory=class_row(StoredLink)) as cursor:
+        await cursor.execute(
+            "UPDATE links.links SET state = %s, expires_at = %s, "
+            "target_url = CASE WHEN %s = 'deleted' THEN NULL ELSE target_url END, "
+            "version = version + 1, updated_at = clock_timestamp() "
+            "WHERE id = %s AND version = %s "
+            "RETURNING id, code, target_url, state, expires_at, version, created_at",
+            (state, expires_at, state, current.id, current.version),
+        )
+        updated = await cursor.fetchone()
+    if updated is None:
+        raise RuntimeError("Locked link changed unexpectedly")
+    return updated

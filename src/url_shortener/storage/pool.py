@@ -8,7 +8,7 @@ ACQUIRE_TIMEOUT_SECONDS = 0.1
 STATEMENT_TIMEOUT_MS = 1000
 
 
-def create_pool(settings: Settings) -> AsyncConnectionPool:
+def create_pool(settings: Settings, *, redirect: bool = False) -> AsyncConnectionPool:
     return AsyncConnectionPool(
         kwargs={
             "host": settings.pg_host,
@@ -18,7 +18,10 @@ def create_pool(settings: Settings) -> AsyncConnectionPool:
             "password": settings.pg_password.get_secret_value(),
             "connect_timeout": 2,
             "autocommit": True,
-            "options": f"-c statement_timeout={STATEMENT_TIMEOUT_MS}",
+            "options": (
+                f"-c statement_timeout={300 if redirect else STATEMENT_TIMEOUT_MS} "
+                f"-c application_name=urlshort-{'redirect' if redirect else 'management'}"
+            ),
         },
         min_size=1,
         max_size=POOL_MAX_SIZE,

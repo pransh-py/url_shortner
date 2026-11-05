@@ -7,6 +7,7 @@ from url_shortener.config import load_settings
 
 LOCAL_PROVIDER = "local"
 LOCAL_PROVIDER_USER_ID = 1
+FIXTURE_IDENTITIES = {"owner": (1, "user"), "other": (2, "user"), "admin": (3, "admin")}
 
 
 class DevOwnerError(Exception):
@@ -42,6 +43,39 @@ def ensure_local_owner(connection: psycopg.Connection, *, environment: str) -> U
     return row[0]
 
 
+def ensure_local_fixtures(connection: psycopg.Connection, *, environment: str) -> dict[str, UUID]:
+    """Seed the closed development identities atomically, without rewriting authority."""
+    if environment != "local":
+        raise DevOwnerError("The demo owner exists only in the local environment.")
+    if not connection.autocommit or connection.info.transaction_status != TransactionStatus.IDLE:
+        raise DevOwnerError("Needs an idle autocommit connection.")
+    result = {}
+    try:
+        with connection.transaction():
+            connection.execute("SET LOCAL lock_timeout = '2s'")
+            connection.execute("SET LOCAL statement_timeout = '5s'")
+            for name, (number, role) in FIXTURE_IDENTITIES.items():
+                connection.execute(
+                    "INSERT INTO identity.users (provider, provider_user_id, role) "
+                    "VALUES ('local', %s, %s) "
+                    "ON CONFLICT (provider, provider_user_id) DO NOTHING",
+                    (number, role),
+                )
+                row = connection.execute(
+                    "SELECT id, role, status FROM identity.users "
+                    "WHERE provider = 'local' AND provider_user_id = %s FOR UPDATE",
+                    (number,),
+                ).fetchone()
+                if row is None or row[1:] != (role, "active"):
+                    raise DevOwnerError(
+                        "A local fixture has unexpected authority; nothing was changed."
+                    )
+                result[name] = row[0]
+    except psycopg.errors.UndefinedTable:
+        raise DevOwnerError("Tables missing: run python -m url_shortener.migrate first.") from None
+    return result
+
+
 def main() -> int:
     try:
         settings = load_settings()
@@ -54,7 +88,8 @@ def main() -> int:
             connect_timeout=2,
             autocommit=True,
         ) as connection:
-            owner_id = ensure_local_owner(connection, environment=settings.environment)
+            identities = ensure_local_fixtures(connection, environment=settings.environment)
+            owner_id = identities["owner"]
         print(f"local demo owner {owner_id} in database {settings.pg_db}")
         return 0
     except DevOwnerError as error:

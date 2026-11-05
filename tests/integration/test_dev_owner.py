@@ -66,3 +66,27 @@ def test_cli_reports_missing_schema_then_creates_owner(app_db, monkeypatch, caps
     assert str(owner_id) in success
     if settings.pg_password.get_secret_value() in missing + success:
         pytest.fail("CLI output contained credential material", pytrace=False)
+
+
+def test_seeds_all_closed_fixtures_once_without_authority_rewrites(app_db):
+    connection, _ = app_db
+    apply_migrations(connection)
+    identities = dev_owner.ensure_local_fixtures(connection, environment="local")
+    assert set(identities) == {"owner", "other", "admin"}
+    assert dev_owner.ensure_local_fixtures(connection, environment="local") == identities
+    assert connection.execute(
+        "SELECT provider_user_id, role FROM identity.users ORDER BY provider_user_id"
+    ).fetchall() == [(1, "user"), (2, "user"), (3, "admin")]
+
+
+def test_fixture_seeding_refusal_rolls_back_new_rows(app_db):
+    connection, _ = app_db
+    apply_migrations(connection)
+    connection.execute(
+        "INSERT INTO identity.users(provider,provider_user_id,role) VALUES ('local',2,'admin')"
+    )
+    with pytest.raises(DevOwnerError):
+        dev_owner.ensure_local_fixtures(connection, environment="local")
+    assert connection.execute("SELECT provider_user_id, role FROM identity.users").fetchall() == [
+        (2, "admin")
+    ]
