@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from url_shortener.api.fixture_auth import authenticate
+from url_shortener.api.auth import authenticate
 from url_shortener.api.lifecycle import metadata_response, mutate_link, resource_id
 from url_shortener.api.problems import Problem
 

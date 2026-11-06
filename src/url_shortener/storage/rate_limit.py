@@ -21,9 +21,9 @@ class CreationLimiter:
     def __init__(self, client, guard, metrics):
         self.client, self.guard, self.metrics = client, guard, metrics
 
-    async def consume(self, owner_id, now, limit):
+    async def consume(self, owner_id, now, limit, *, scope="create"):
         minute = int(now.timestamp()) // 60
-        key = f"rl:v1:create:{owner_id}:{minute}"
+        key = f"rl:v1:{scope}:{owner_id}:{minute}"
         try:
             count = await self.guard.call(lambda: self.client.eval(INCREMENT_WINDOW, 1, key))
         except RedisUnavailable:

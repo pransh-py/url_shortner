@@ -17,7 +17,7 @@ def test_cli_applies_once_then_reports_up_to_date(app_db, monkeypatch, capsys):
     assert "applied 0001_initial" in capsys.readouterr().out
     assert migrate.main() == 0
     assert "up to date" in capsys.readouterr().out
-    assert connection.execute("SELECT count(*) FROM public.schema_migrations").fetchone() == (1,)
+    assert connection.execute("SELECT count(*) FROM public.schema_migrations").fetchone() == (2,)
 
 
 def test_schema_enforces_link_contract(app_db, subtests):

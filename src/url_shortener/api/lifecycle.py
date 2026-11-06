@@ -6,7 +6,7 @@ from uuid import UUID
 
 from fastapi.responses import JSONResponse
 
-from url_shortener.api.fixture_auth import recheck_actor
+from url_shortener.api.auth import recheck_actor
 from url_shortener.api.link_metadata import link_metadata
 from url_shortener.api.problems import Problem, not_found, validation_problem
 from url_shortener.domain.errors import FieldError, ValidationFailed

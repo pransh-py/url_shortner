@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import psycopg
 
-from url_shortener.api.fixture_auth import recheck_actor
+from url_shortener.api.auth import recheck_actor
 from url_shortener.api.link_metadata import link_metadata
 from url_shortener.api.problems import Problem, unavailable, validation_problem
 from url_shortener.domain.creation import parse_creation_body

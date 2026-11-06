@@ -13,6 +13,7 @@ from starlette.requests import Request
 from url_shortener.api.problems import Problem, not_found, response, unavailable
 
 MANAGEMENT_DEADLINE = 3.0
+CALLBACK_DEADLINE = 8.0
 REDIRECT_DEADLINE = 1.0
 MANAGEMENT_ADMISSION = 50
 REDIRECT_ADMISSION = 200
@@ -70,6 +71,8 @@ class SurfaceMiddleware:
                 if not (path.startswith("/api/v1/") or path in {"/livez", "/readyz"}):
                     raise not_found()
                 cap, budget = MANAGEMENT_ADMISSION, MANAGEMENT_DEADLINE
+                if path == "/api/v1/auth/github/callback" and request.method == "GET":
+                    budget = CALLBACK_DEADLINE
             else:
                 if not health and re.fullmatch(r"/[a-z0-9]{8}", path) is None:
                     raise not_found()

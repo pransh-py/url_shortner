@@ -2,9 +2,7 @@
 
 import hashlib
 import hmac
-from dataclasses import dataclass
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from starlette.requests import Request
 
@@ -13,12 +11,6 @@ from url_shortener.config import Settings
 from url_shortener.dev_owner import FIXTURE_IDENTITIES
 
 FIXTURES = {name: values[0] for name, values in FIXTURE_IDENTITIES.items()}
-
-
-@dataclass(frozen=True)
-class Actor:
-    id: UUID
-    role: str
 
 
 def fixture_user_id(request: Request, settings: Settings) -> int:
@@ -53,31 +45,3 @@ def fixture_user_id(request: Request, settings: Settings) -> int:
     ]:
         raise Problem(403, "origin_rejected", "The request origin is not allowed.")
     return FIXTURES[names[0]]
-
-
-async def authenticate(request: Request) -> Actor:
-    fixture = fixture_user_id(request, request.app.state.settings)
-    async with request.app.state.pool.connection() as connection:
-        cursor = await connection.execute(
-            "SELECT id, role, status FROM identity.users "
-            "WHERE provider = 'local' AND provider_user_id = %s",
-            (fixture,),
-        )
-        row = await cursor.fetchone()
-    if row is None:
-        raise Problem(401, "authentication_required", "Local fixture authentication is required.")
-    if row[2] != "active":
-        raise Problem(403, "account_suspended", "This account is not active.")
-    return Actor(row[0], row[1])
-
-
-async def recheck_actor(connection, actor: Actor, *, admin=False) -> None:
-    """Pin current account authority inside a mutation, before taking link/key locks."""
-    cursor = await connection.execute(
-        "SELECT role, status FROM identity.users WHERE id = %s FOR SHARE", (actor.id,)
-    )
-    row = await cursor.fetchone()
-    if row is not None and row[1] != "active":
-        raise Problem(403, "account_suspended", "This account is not active.")
-    if row is None or (admin and row[0] != "admin"):
-        raise Problem(403, "forbidden", "This operation is not allowed.")
