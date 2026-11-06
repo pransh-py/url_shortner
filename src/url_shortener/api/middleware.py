@@ -1,0 +1,117 @@
+"""Separate local host surfaces and bound work without a waiting admission queue."""
+
+import asyncio
+import logging
+import re
+import time
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+import psycopg
+from starlette.requests import Request
+
+from url_shortener.api.problems import Problem, not_found, response, unavailable
+
+MANAGEMENT_DEADLINE = 3.0
+REDIRECT_DEADLINE = 1.0
+MANAGEMENT_ADMISSION = 50
+REDIRECT_ADMISSION = 200
+logger = logging.getLogger("url_shortener.requests")
+
+
+class SurfaceMiddleware:
+    def __init__(self, app, *, settings, state):
+        self.app = app
+        self.settings = settings
+        self.state = state
+        self.hosts = {
+            urlsplit(settings.app_origin).netloc: "management",
+            urlsplit(settings.short_origin).netloc: "redirect",
+        }
+        self.state.admission = {"management": 0, "redirect": 0}
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+        status = 500
+        begin = time.monotonic()
+        request_id = uuid4().hex
+        request = Request(scope, receive)
+
+        async def safe_send(message):
+            nonlocal started, status
+            if message["type"] == "http.response.start":
+                started, status = True, message["status"]
+                headers = [
+                    (key, value)
+                    for key, value in message.get("headers", [])
+                    if key.lower() not in {b"cache-control", b"x-request-id"}
+                ]
+                message = {
+                    **message,
+                    "headers": headers
+                    + [(b"cache-control", b"no-store"), (b"x-request-id", request_id.encode())],
+                }
+            if request.method == "HEAD" and message["type"] == "http.response.body":
+                message = {**message, "body": b""}
+            await send(message)
+
+        surface = None
+        admitted = False
+        try:
+            hosts = request.headers.getlist("host")
+            surface = self.hosts.get(hosts[0]) if len(hosts) == 1 else None
+            path = scope["path"]
+            if surface is None:
+                raise not_found()
+            health = path == "/livez"
+            if surface == "management":
+                if not (path.startswith("/api/v1/") or path in {"/livez", "/readyz"}):
+                    raise not_found()
+                cap, budget = MANAGEMENT_ADMISSION, MANAGEMENT_DEADLINE
+            else:
+                if not health and re.fullmatch(r"/[a-z0-9]{8}", path) is None:
+                    raise not_found()
+                cap, budget = REDIRECT_ADMISSION, REDIRECT_DEADLINE
+            if not health:
+                if self.state.admission[surface] >= cap:
+                    self.state.metrics["admission_rejects"] += 1
+                    raise unavailable()
+                self.state.admission[surface] += 1
+                admitted = True
+            scope.setdefault("state", {})["deadline"] = asyncio.get_running_loop().time() + budget
+            async with asyncio.timeout(budget):
+                await self.app(scope, receive, safe_send)
+        except Problem as error:
+            if not started:
+                await response(error)(scope, receive, safe_send)
+        except (psycopg.Error, TimeoutError) as error:
+            self.state.metrics[f"unavailable_{type(error).__name__}"] += 1
+            if not started:
+                await response(unavailable())(scope, receive, safe_send)
+        except Exception as error:
+            self.state.metrics["internal_errors"] += 1
+            # Only the exception class is safe; driver messages can contain submitted values.
+            logger.error("internal_error class=%s request_id=%s", type(error).__name__, request_id)
+            if not started:
+                await response(Problem(500, "internal_error", "An internal error occurred."))(
+                    scope, receive, safe_send
+                )
+        finally:
+            if admitted:
+                self.state.admission[surface] -= 1
+            route = getattr(scope.get("route"), "path", "unmatched")
+            method = (
+                request.method
+                if request.method in {"GET", "HEAD", "POST", "PATCH", "DELETE", "OPTIONS"}
+                else "OTHER"
+            )
+            logger.info(
+                "method=%s route=%s status=%d ms=%.2f request_id=%s",
+                method,
+                route,
+                status,
+                (time.monotonic() - begin) * 1000,
+                request_id,
+            )
