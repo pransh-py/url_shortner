@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections import Counter
 from contextlib import AsyncExitStack, asynccontextmanager
 
@@ -9,11 +10,14 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from url_shortener.api.admin import router as admin_router
+from url_shortener.api.admin_users import router as admin_users_router
+from url_shortener.api.auth_routes import router as auth_router
 from url_shortener.api.links import router as links_router
 from url_shortener.api.middleware import SurfaceMiddleware
 from url_shortener.api.problems import Problem, response
 from url_shortener.api.redirect import router as redirect_router
 from url_shortener.config import Settings, load_settings
+from url_shortener.identity.github import GitHubProvider
 from url_shortener.redirector.resolver import Resolver
 from url_shortener.storage.link_cache import LinkCache
 from url_shortener.storage.pool import create_pool
@@ -50,7 +54,7 @@ async def lifespan(app: FastAPI):
         yield
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, github_transport=None) -> FastAPI:
     app = FastAPI(
         title="URL shortener management API",
         lifespan=lifespan,
@@ -58,6 +62,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.state.settings = load_settings() if settings is None else settings
     app.state.metrics = Counter()
+    app.state.github_provider = (
+        GitHubProvider(app.state.settings, transport=github_transport)
+        if app.state.settings.github_client_id is not None
+        else None
+    )
+    # HTTPX INFO messages contain URLs. OAuth responses and redirects are never request logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     app.add_middleware(SurfaceMiddleware, settings=app.state.settings, state=app.state)
 
     @app.exception_handler(Problem)
@@ -84,8 +95,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def request_error(request, error):
         return response(Problem(422, "validation_failed", "The request contains invalid fields."))
 
+    app.include_router(auth_router)
     app.include_router(links_router)
     app.include_router(admin_router)
+    app.include_router(admin_users_router)
 
     @app.get("/livez")
     async def livez() -> dict[str, str]:

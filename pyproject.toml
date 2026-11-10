@@ -14,13 +14,15 @@ dependencies = [
     "redis>=8.1.0,<8.2",
     "pydantic-settings>=2.16.0,<2.17",
     "idna>=3.20,<4",
+    "Authlib==1.9.5",
+    "httpx>=0.28.1,<0.29",
 ]
 
 [project.scripts]
 url-shortener-doctor = "url_shortener.doctor:main"
 
 [dependency-groups]
-dev = ["httpx>=0.28.1,<0.29", "pytest>=9,<10", "ruff>=0.17.1,<0.18"]
+dev = ["pytest>=9,<10", "ruff>=0.17.1,<0.18"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/url_shortener"]

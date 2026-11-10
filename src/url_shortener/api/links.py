@@ -6,8 +6,8 @@ from uuid import UUID
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+from url_shortener.api.auth import authenticate
 from url_shortener.api.creation import create_link
-from url_shortener.api.fixture_auth import authenticate
 from url_shortener.api.json_body import parse_json, read_json_body, read_json_bytes
 from url_shortener.api.lifecycle import if_match, metadata_response, mutate_link, resource_id
 from url_shortener.api.problems import Problem, not_found, validation_problem

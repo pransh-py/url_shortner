@@ -260,3 +260,87 @@ def api_lab(app_db, redis_pair):
         open=opened,
         run=run,
     )
+
+
+@pytest.fixture
+def session_lab(app_db, redis_pair):
+    """Independent HTTPS cookie jars, a real DB, and a clearly scripted provider."""
+    import asyncio
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+
+    import httpx
+
+    from tests.support.scripted_github import ScriptedGitHub
+    from url_shortener.api.app import create_app
+    from url_shortener.config import Settings
+    from url_shortener.migrate import apply_migrations
+
+    observer, base = app_db
+    apply_migrations(observer)
+    provider = ScriptedGitHub()
+    settings = Settings(
+        _env_file=None,
+        _secrets_dir=None,
+        **{
+            **base.model_dump(),
+            "app_origin": "https://app.localhost:8000",
+            "short_origin": "https://s.localhost:8000",
+            "github_client_id": "synthetic-client",
+            "github_client_secret": "synthetic-oauth-secret",
+            "github_allowed_ids": [101, 202],
+            "github_admin_ids": [101],
+            "sign_in_rate_per_minute": 1000,
+            "redis_cache_port": redis_pair["cache"]["port"],
+            "redis_limits_port": redis_pair["limits"]["port"],
+        },
+    )
+
+    def client(app):
+        return httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, client=("127.0.0.1", 12345)),
+            base_url=settings.app_origin,
+            follow_redirects=False,
+        )
+
+    @asynccontextmanager
+    async def opened(**changes):
+        configured = Settings(
+            _env_file=None, _secrets_dir=None, **{**settings.model_dump(), **changes}
+        )
+        app = create_app(configured, github_transport=provider.transport)
+        async with app.router.lifespan_context(app), client(app) as browser:
+            yield app, browser
+
+    async def signin(browser, *, user_id=101, login="demo-owner"):
+        started = await browser.get("/api/v1/auth/github/start")
+        assert started.status_code == 302
+        callback = provider.authorize(started.headers["location"], user_id=user_id, login=login)
+        finished = await browser.get(callback)
+        assert finished.status_code == 302
+        assert finished.headers["location"] == "/"
+        summary = await browser.get("/api/v1/session")
+        assert summary.status_code == 200
+        return summary.json()
+
+    def headers(session):
+        return {"Origin": settings.app_origin, "X-CSRF-Token": session["csrf_token"]}
+
+    def run(work, **changes):
+        async def scenario():
+            async with opened(**changes) as (app, browser):
+                return await work(app, browser)
+
+        return asyncio.run(scenario())
+
+    return SimpleNamespace(
+        observer=observer,
+        settings=settings,
+        provider=provider,
+        redis=redis_pair,
+        open=opened,
+        client=client,
+        signin=signin,
+        headers=headers,
+        run=run,
+    )
