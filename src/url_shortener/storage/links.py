@@ -64,6 +64,32 @@ async def load_owned_link(connection, link_id: UUID, owner_id: UUID) -> StoredLi
         return await cursor.fetchone()
 
 
+async def load_owned_link_page(
+    connection: psycopg.AsyncConnection,
+    *,
+    owner_id: UUID,
+    state: str | None,
+    after: tuple[datetime, UUID] | None,
+    limit: int,
+) -> list[StoredLink]:
+    query = (
+        "SELECT id, code, target_url, state, expires_at, version, created_at "
+        "FROM links.links WHERE owner_id = %s AND state <> 'deleted'"
+    )
+    params: tuple[object, ...] = (owner_id,)
+    if state is not None:
+        query += " AND state = %s"
+        params += (state,)
+    if after is not None:
+        query += " AND (created_at, id) < (%s, %s)"
+        params += after
+    # A late commit in a range already traversed may first appear on refresh.
+    query += " ORDER BY created_at DESC, id DESC LIMIT %s"
+    async with connection.cursor(row_factory=class_row(StoredLink)) as cursor:
+        await cursor.execute(query, (*params, limit))
+        return await cursor.fetchall()
+
+
 async def load_link_for_update(
     connection, link_id: UUID, *, owner_id: UUID | None
 ) -> StoredLink | None:

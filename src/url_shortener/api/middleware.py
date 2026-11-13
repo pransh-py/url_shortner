@@ -11,6 +11,7 @@ import psycopg
 from starlette.requests import Request
 
 from url_shortener.api.problems import Problem, not_found, response, unavailable
+from url_shortener.api.web import is_web_path
 
 MANAGEMENT_DEADLINE = 3.0
 CALLBACK_DEADLINE = 8.0
@@ -49,6 +50,11 @@ class SurfaceMiddleware:
                     for key, value in message.get("headers", [])
                     if key.lower() not in {b"cache-control", b"x-request-id"}
                 ]
+                if surface == "management" and scope["path"].startswith("/api/v1/"):
+                    headers += [
+                        (b"x-content-type-options", b"nosniff"),
+                        (b"content-security-policy", b"frame-ancestors 'none'"),
+                    ]
                 message = {
                     **message,
                     "headers": headers
@@ -68,7 +74,11 @@ class SurfaceMiddleware:
                 raise not_found()
             health = path == "/livez"
             if surface == "management":
-                if not (path.startswith("/api/v1/") or path in {"/livez", "/readyz"}):
+                if not (
+                    path.startswith("/api/v1/")
+                    or path in {"/livez", "/readyz"}
+                    or is_web_path(path)
+                ):
                     raise not_found()
                 cap, budget = MANAGEMENT_ADMISSION, MANAGEMENT_DEADLINE
                 if path == "/api/v1/auth/github/callback" and request.method == "GET":

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Create and manage shareable short links with optional expiration.">
+  <meta name="page-type" content="software">
+  <meta name="site-kind" content="software">
+  <meta name="theme-color" content="#f4f6fa">
+  <title>URL Shortener</title>
+  <link rel="stylesheet" href="/assets/app.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="wrap topbar">
+      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">↗</span> URL Shortener</a>
+      <div class="account" id="account" hidden>
+        <span id="account-name"></span>
+        <button class="button secondary" type="button" id="sign-out">Sign out</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap main" id="main" tabindex="-1">
+    <p id="session-status" class="status" role="status">Checking your session…</p>
+    <div class="notice" id="session-error" hidden>
+      <p id="session-error-text" role="alert"></p>
+      <button type="button" class="button secondary" id="session-retry" hidden>Check session again</button>
+    </div>
+    <noscript><p class="notice">Enable JavaScript to create and manage links.</p></noscript>
+
+    <section class="welcome" id="sign-in-view" aria-labelledby="sign-in-heading" hidden>
+      <div>
+        <h1 id="sign-in-heading" tabindex="-1">URL shortener</h1>
+        <p class="lead">Create short links you can share anywhere. Sign in to set expiry dates and manage the links you own.</p>
+        <a class="button primary" id="sign-in" href="/api/v1/auth/github/start">Sign in with GitHub <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="example-panel">
+        <p class="label">Destination URL</p>
+        <p class="example-url">https://example.com/docs/getting-started</p>
+        <p class="example-arrow" aria-hidden="true">↓</p>
+        <p class="label">Short code</p>
+        <p class="example-code">k7m2q9xa</p>
+      </div>
+    </section>
+
+    <section id="dashboard-view" aria-labelledby="dashboard-heading" hidden>
+      <div class="view-heading">
+        <h1 id="dashboard-heading" tabindex="-1">Short links</h1>
+      </div>
+      <div class="workspace">
+        <section class="panel create-panel" aria-labelledby="create-heading">
+          <h2 id="create-heading">Create a link</h2>
+          <form id="create-form">
+            <label for="destination">Destination URL</label>
+            <input id="destination" type="url" placeholder="https://example.com/docs" autocomplete="off" maxlength="2048" required aria-describedby="destination-error">
+            <p class="field-error" id="destination-error" hidden></p>
+            <label for="create-expiry">Expires at <span class="hint">(optional)</span></label>
+            <input id="create-expiry" type="datetime-local" step="1" aria-describedby="create-zone create-expiry-error">
+            <p class="hint" id="create-zone"></p>
+            <p class="field-error" id="create-expiry-error" hidden></p>
+            <button class="button primary" id="create-link" type="submit">Create short link</button>
+            <p class="status" id="create-status" role="status"></p>
+            <p class="field-error" id="create-error" role="alert" hidden></p>
+          </form>
+          <div class="result" id="create-result" hidden>
+            <label for="result-url">Short URL</label>
+            <input id="result-url" type="text" readonly>
+            <div class="actions">
+              <button class="button secondary" id="copy-result" type="button">Copy link</button>
+              <a class="button secondary" id="open-result" target="_blank" rel="noopener noreferrer">Open link ↗</a>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel list-panel" aria-labelledby="links-heading">
+          <div class="list-header">
+            <h2 id="links-heading" tabindex="-1">My links</h2>
+            <button class="button secondary" type="button" id="refresh-links">Refresh</button>
+          </div>
+          <div class="filter">
+            <label for="state-filter">State</label>
+            <select id="state-filter">
+              <option value="">All states</option>
+              <option value="active">Active</option>
+              <option value="disabled">Disabled</option>
+              <option value="blocked">Blocked</option>
+            </select>
+          </div>
+          <p class="status" id="list-status" role="status"></p>
+          <p class="field-error" id="list-error" role="alert" hidden></p>
+          <ul class="link-list" id="link-list"></ul>
+          <div class="page-controls">
+            <button class="button secondary" type="button" id="next-links" hidden>Next page</button>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <section id="detail-view" aria-labelledby="detail-heading" hidden>
+      <a class="back" href="/">← My links</a>
+      <div class="view-heading detail-heading">
+        <h1 id="detail-heading" tabindex="-1">Link details</h1>
+        <span class="state" id="detail-state" hidden></span>
+      </div>
+      <p class="status" id="detail-status" role="status"></p>
+      <p class="field-error" id="detail-error" role="alert" hidden></p>
+      <button type="button" class="button secondary" id="detail-retry" hidden>Reload link</button>
+      <div class="workspace detail-grid" id="detail-content" hidden>
+        <section class="panel link-summary" aria-labelledby="summary-heading">
+          <h2 id="summary-heading">Short URL</h2>
+          <input aria-labelledby="summary-heading" id="detail-url" type="text" readonly>
+          <div class="actions">
+            <button class="button secondary" id="copy-detail" type="button">Copy link</button>
+            <a class="button secondary" id="open-detail" target="_blank" rel="noopener noreferrer">Open link ↗</a>
+          </div>
+          <dl class="facts">
+            <div><dt>Destination</dt><dd id="detail-destination"></dd></div>
+            <div><dt>Created</dt><dd id="detail-created"></dd></div>
+            <div><dt>Expires</dt><dd id="detail-expiration"></dd></div>
+          </dl>
+        </section>
+        <section class="panel link-controls" aria-labelledby="settings-heading">
+          <h2 id="settings-heading">Link settings</h2>
+          <p class="hint" id="blocked-note" hidden>An administrator blocked this link. Its settings are read-only.</p>
+          <div id="detail-controls">
+            <form id="expiry-form">
+              <label for="detail-expiry">Expires at</label>
+              <input id="detail-expiry" type="datetime-local" step="1" aria-describedby="detail-zone detail-expiry-error">
+              <p class="hint" id="detail-zone"></p>
+              <p class="field-error" id="detail-expiry-error" hidden></p>
+              <div class="actions">
+                <button class="button primary" id="save-expiry" type="submit">Save expiry</button>
+                <button class="button secondary" id="clear-expiry" type="button">Clear expiry</button>
+              </div>
+            </form>
+            <div class="actions lifecycle-actions">
+              <button class="button secondary" id="toggle-link" type="button">Disable link</button>
+              <button class="button danger" id="delete-link" type="button">Delete link</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+    <dialog id="delete-dialog" aria-labelledby="delete-heading">
+      <h2 id="delete-heading">Delete this link?</h2>
+      <p>Deleting it permanently removes the destination. Existing redirects may take up to about a minute to update.</p>
+      <form method="dialog" class="actions">
+        <button class="button secondary" value="cancel" autofocus>Keep link</button>
+        <button class="button danger" value="delete">Delete link</button>
+      </form>
+    </dialog>
+  </main>
+</body>
+</html>
