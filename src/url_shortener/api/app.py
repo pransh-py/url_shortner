@@ -16,6 +16,7 @@ from url_shortener.api.links import router as links_router
 from url_shortener.api.middleware import SurfaceMiddleware
 from url_shortener.api.problems import Problem, response
 from url_shortener.api.redirect import router as redirect_router
+from url_shortener.api.web import router as web_router
 from url_shortener.config import Settings, load_settings
 from url_shortener.identity.github import GitHubProvider
 from url_shortener.redirector.resolver import Resolver
@@ -99,6 +100,7 @@ def create_app(settings: Settings | None = None, *, github_transport=None) -> Fa
     app.include_router(links_router)
     app.include_router(admin_router)
     app.include_router(admin_users_router)
+    app.include_router(web_router)
 
     @app.get("/livez")
     async def livez() -> dict[str, str]:

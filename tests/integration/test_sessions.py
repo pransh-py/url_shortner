@@ -41,6 +41,10 @@ def test_login_uses_single_use_hashed_browser_binding_and_secure_cookies(session
         )
         finished = await client.get(callback)
         assert finished.status_code == 302 and finished.headers["location"] == "/"
+        dashboard = await client.get(finished.headers["location"])
+        assert dashboard.status_code == 200 and dashboard.headers["content-type"].startswith(
+            "text/html"
+        )
         for cookie in finished.headers.get_list("set-cookie"):
             assert_cookie_policy(cookie, cookie.split("=", 1)[0])
         assert client.cookies.get("__Host-oauth") is None

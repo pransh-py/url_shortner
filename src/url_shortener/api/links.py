@@ -1,5 +1,6 @@
 """Translate HTTP inputs/results; creation transaction logic lives in creation.py."""
 
+import asyncio
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -10,10 +11,12 @@ from url_shortener.api.auth import authenticate
 from url_shortener.api.creation import create_link
 from url_shortener.api.json_body import parse_json, read_json_body, read_json_bytes
 from url_shortener.api.lifecycle import if_match, metadata_response, mutate_link, resource_id
+from url_shortener.api.link_metadata import link_metadata
+from url_shortener.api.link_pagination import encode_cursor, list_options
 from url_shortener.api.problems import Problem, not_found, validation_problem
 from url_shortener.domain.errors import ValidationFailed
 from url_shortener.domain.lifecycle import MissingVersion, parse_patch_body, require_version_header
-from url_shortener.storage.links import load_owned_link
+from url_shortener.storage.links import load_owned_link, load_owned_link_page
 
 router = APIRouter(prefix="/api/v1/links")
 
@@ -41,6 +44,28 @@ async def post_link(request: Request):
         headers["Location"] = f"/api/v1/links/{result.body['id']}"
     media = "application/problem+json" if result.status == 422 else "application/json"
     return JSONResponse(result.body, status_code=result.status, headers=headers, media_type=media)
+
+
+@router.get("")
+async def get_link_page(request: Request):
+    limit, state, after = list_options(request.query_params)
+    async with asyncio.timeout_at(request.state.deadline):
+        actor = await authenticate(request)
+        async with request.app.state.pool.connection() as connection:
+            rows = await load_owned_link_page(
+                connection, owner_id=actor.id, state=state, after=after, limit=limit + 1
+            )
+    page = rows[:limit]
+    next_cursor = encode_cursor(page[-1].created_at, page[-1].id) if len(rows) > limit else None
+    now = datetime.now(UTC)
+    short_origin = request.app.state.settings.short_origin
+    return JSONResponse(
+        {
+            "items": [link_metadata(link, short_origin=short_origin, now=now) for link in page],
+            "next_cursor": next_cursor,
+        },
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.get("/{id}")
