@@ -18,7 +18,7 @@ def test_auth_upgrade_preserves_existing_link_and_is_repeatable(app_db):
         "VALUES ('abc12345', %s, 'https://example.com/docs') RETURNING id",
         (owner,),
     ).fetchone()[0]
-    assert apply_migrations(connection) == ["0002_auth_sessions"]
+    assert apply_migrations(connection) == ["0002_auth_sessions", "0003_service_roles"]
     assert apply_migrations(connection) == []
     assert connection.execute(
         "SELECT owner_id, target_url FROM links.links WHERE id = %s", (link,)

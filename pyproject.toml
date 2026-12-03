@@ -37,4 +37,4 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers -m 'not integration'"
-markers = ["integration: needs local Compose PostgreSQL and its admin secret"]
+markers = ["integration: owns disposable PostgreSQL and Redis containers; needs Docker"]

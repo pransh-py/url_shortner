@@ -3,6 +3,8 @@
 .env
 .env.*
 !.env.example
+!.env.management.example
+!.env.redirect.example
 .venv/
 __pycache__/
 *.py[cod]

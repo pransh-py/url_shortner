@@ -77,6 +77,6 @@ def test_bad_code_is_404_without_database_access_but_valid_code_needs_database(a
             valid = await client.send(httpx.Request("GET", f"{short}/zzzzzzzz"))
             assert valid.status_code == 503
             assert valid.headers["retry-after"] == "1"
-            assert app.state.admission["redirect"] == 0
+            assert app.redirect.state.admission["redirect"] == 0
 
         api_lab.run(scenario, pg_port=port)

@@ -1,6 +1,7 @@
 """Read-only local checks with hard process deadlines and redacted failures."""
 
 import argparse
+import asyncio
 import json
 import subprocess
 import sys
@@ -12,12 +13,34 @@ from pydantic import ValidationError
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 
-from url_shortener.config import Settings, load_settings
+from url_shortener.config import ManagementSettings, Settings, load_settings
+from url_shortener.redirector.settings import RedirectSettings
+from url_shortener.storage.permissions import validate_runtime_role
 
 PROBES = ("postgres", "redis-cache", "redis-limits")
 
 
-def _check_postgres(settings: Settings) -> str:
+def _check_postgres(settings: Settings | RedirectSettings) -> str:
+    if isinstance(settings, (ManagementSettings, RedirectSettings)):
+
+        async def runtime_check():
+            async with await psycopg.AsyncConnection.connect(
+                host=settings.pg_host,
+                port=settings.pg_port,
+                dbname=settings.pg_db,
+                user=settings.pg_user,
+                password=settings.pg_password.get_secret_value(),
+                connect_timeout=2,
+                autocommit=True,
+                options="-c statement_timeout=1000 -c lock_timeout=1000",
+            ) as connection:
+                service = "redirect" if isinstance(settings, RedirectSettings) else "management"
+                await validate_runtime_role(connection, service=service)
+                if service == "redirect":
+                    await connection.execute("SELECT 1 FROM links.resolvable LIMIT 0")
+
+        asyncio.run(runtime_check())
+        return "runtime database permissions accepted"
     with psycopg.connect(
         host=settings.pg_host,
         port=settings.pg_port,
@@ -37,7 +60,7 @@ def _check_postgres(settings: Settings) -> str:
     return f"SELECT 1; PostgreSQL {row[1]}; application role is not a superuser"
 
 
-def _check_redis(settings: Settings, name: str) -> str:
+def _check_redis(settings: Settings | RedirectSettings, name: str) -> str:
     cache = name == "redis-cache"
     host = settings.redis_cache_host if cache else settings.redis_limits_host
     port = settings.redis_cache_port if cache else settings.redis_limits_port
@@ -65,7 +88,7 @@ def _check_redis(settings: Settings, name: str) -> str:
     return f"PONG; {expected_memory // 1048576} MiB; {policy}; persistence off"
 
 
-def _probe(settings: Settings, name: str) -> dict[str, str | bool]:
+def _probe(settings: Settings | RedirectSettings, name: str) -> dict[str, str | bool]:
     try:
         detail = _check_postgres(settings) if name == "postgres" else _check_redis(settings, name)
     except Exception as error:
@@ -77,10 +100,17 @@ def _probe(settings: Settings, name: str) -> dict[str, str | bool]:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config-only", action="store_true", help="Validate settings only")
+    parser.add_argument(
+        "--service", choices=("operator", "management", "redirect"), default="operator"
+    )
     parser.add_argument("--probe", choices=PROBES, help=argparse.SUPPRESS)
     arguments = parser.parse_args(argv)
     try:
-        settings = load_settings()
+        settings = {
+            "operator": load_settings,
+            "management": ManagementSettings,
+            "redirect": RedirectSettings,
+        }[arguments.service]()
     except ValidationError as error:
         for item in error.errors(include_url=False, include_input=False, include_context=False):
             location = ".".join(str(part) for part in item["loc"])
@@ -100,11 +130,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     failed = False
-    for name in PROBES:
+    probes = PROBES[:2] if arguments.service == "redirect" else PROBES
+    for name in probes:
         try:
             # A child process also bounds a stalled driver/retry: no lingering threads.
             completed = subprocess.run(
-                [sys.executable, "-m", "url_shortener.doctor", "--probe", name],
+                [
+                    sys.executable,
+                    "-m",
+                    "url_shortener.doctor",
+                    "--service",
+                    arguments.service,
+                    "--probe",
+                    name,
+                ],
                 check=False,
                 capture_output=True,
                 text=True,

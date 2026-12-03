@@ -105,7 +105,7 @@ def test_all_mutations_require_origin_and_session_csrf(session_lab):
 
     async def scenario(app, client):
         session = await lab.signin(client)
-        for route in app.routes:
+        for route in app.management.routes:
             for method in getattr(route, "methods", set()) - {"GET", "HEAD", "OPTIONS"}:
                 path = route.path.replace("{id}", str(uuid4()))
                 no_origin = await client.request(
@@ -199,27 +199,27 @@ def test_server_session_expiry_is_authoritative(session_lab, expiry):
 
 
 def test_current_policy_demotes_and_revokes_removed_identity(session_lab):
-    from url_shortener.config import Settings
+    from url_shortener.config import ManagementSettings
 
     lab = session_lab
 
     async def scenario(app, client):
         await lab.signin(client)
-        original = app.state.settings
-        app.state.settings = Settings(
+        original = app.management.state.settings
+        app.management.state.settings = ManagementSettings(
             _env_file=None,
-            _secrets_dir=None,
+            _secrets_dir=(),
             **{**original.model_dump(), "github_admin_ids": []},
         )
         assert (await client.get("/api/v1/session")).json()["user"]["role"] == "user"
-        app.state.settings = Settings(
+        app.management.state.settings = ManagementSettings(
             _env_file=None,
-            _secrets_dir=None,
+            _secrets_dir=(),
             **{**original.model_dump(), "github_allowed_ids": [202], "github_admin_ids": []},
         )
         old_cookie = client.cookies.get("__Host-session")
         assert (await client.get("/api/v1/session")).json()["user"] is None
-        app.state.settings = original
+        app.management.state.settings = original
         result = await client.get(
             "/api/v1/session", headers={"Cookie": f"__Host-session={old_cookie}"}
         )

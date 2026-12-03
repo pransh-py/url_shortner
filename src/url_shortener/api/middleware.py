@@ -4,6 +4,7 @@ import asyncio
 import logging
 import re
 import time
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -20,16 +21,23 @@ MANAGEMENT_ADMISSION = 50
 REDIRECT_ADMISSION = 200
 logger = logging.getLogger("url_shortener.requests")
 
+Surface = Literal["management", "redirect"]
+SURFACES = ("management", "redirect")
+
 
 class SurfaceMiddleware:
-    def __init__(self, app, *, settings, state):
+    def __init__(self, app, *, settings, state, surface: Surface | None = None):
+        if surface is not None and surface not in SURFACES:
+            raise ValueError(f"Unknown surface: {surface!r}")
         self.app = app
         self.settings = settings
         self.state = state
-        self.hosts = {
-            urlsplit(settings.app_origin).netloc: "management",
-            urlsplit(settings.short_origin).netloc: "redirect",
-        }
+        self.surface = surface
+        self.hosts = {}
+        if surface in (None, "management"):
+            self.hosts[urlsplit(settings.app_origin).netloc] = "management"
+        if surface in (None, "redirect"):
+            self.hosts[urlsplit(settings.short_origin).netloc] = "redirect"
         self.state.admission = {"management": 0, "redirect": 0}
 
     async def __call__(self, scope, receive, send):
@@ -84,7 +92,9 @@ class SurfaceMiddleware:
                 if path == "/api/v1/auth/github/callback" and request.method == "GET":
                     budget = CALLBACK_DEADLINE
             else:
-                if not health and re.fullmatch(r"/[a-z0-9]{8}", path) is None:
+                # Readiness uses normal admission; only liveness bypasses it.
+                readiness = self.surface == "redirect" and path == "/readyz"
+                if not (health or readiness) and re.fullmatch(r"/[a-z0-9]{8}", path) is None:
                     raise not_found()
                 cap, budget = REDIRECT_ADMISSION, REDIRECT_DEADLINE
             if not health:

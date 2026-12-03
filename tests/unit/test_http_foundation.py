@@ -15,7 +15,7 @@ KEY = "synthetic-local-fixture-key-32-characters"
 
 
 def settings(**changes):
-    return Settings(_env_file=None, _secrets_dir=None, pg_password="synthetic", **changes)
+    return Settings(_env_file=None, _secrets_dir=(), pg_password="synthetic", **changes)
 
 
 def request(body=b"{}", *, method="POST", extra=(), client="127.0.0.1", media="application/json"):

@@ -120,3 +120,19 @@ class Settings(BaseSettings):
 
 def load_settings() -> Settings:
     return Settings()
+
+
+class ManagementSettings(Settings):
+    """Runtime settings never fall back to the operator's dotenv or credentials."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="URLSHORT_MANAGEMENT_",
+        env_file=".env.management",
+        env_file_encoding="utf-8",
+        secrets_dir=".local/secrets/management",
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    pg_user: str = Field(default="urlshort_management_dev", pattern=r"^[a-z_][a-z0-9_]*$")
+    pool_max_size: int = Field(default=10, ge=1, le=20)

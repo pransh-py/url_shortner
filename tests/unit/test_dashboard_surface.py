@@ -4,14 +4,14 @@ import asyncio
 
 import httpx
 
-from url_shortener.api.app import create_app
-from url_shortener.config import Settings
+from url_shortener.api.app import create_management_app
+from url_shortener.config import ManagementSettings
 
 
 def test_web_shell_headers_and_host_boundary():
     async def scenario():
-        settings = Settings(_env_file=None, _secrets_dir=None, pg_password="synthetic")
-        app = create_app(settings)
+        settings = ManagementSettings(_env_file=None, _secrets_dir=(), pg_password="synthetic")
+        app = create_management_app(settings)
         detail = "/links/7ac484b4-d163-4ccb-8f5d-77351cb3231e"
         files = {
             "/": "text/html",

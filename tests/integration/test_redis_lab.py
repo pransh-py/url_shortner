@@ -2,14 +2,13 @@
 
 import pytest
 
-from url_shortener.config import load_settings
 from url_shortener.doctor import _check_redis
 
 pytestmark = pytest.mark.integration
 
 
-def test_disposable_redis_policies(redis_pair):
-    settings = load_settings().model_copy(
+def test_disposable_redis_policies(redis_pair, app_db):
+    settings = app_db[1].model_copy(
         update={
             "redis_cache_port": redis_pair["cache"]["port"],
             "redis_limits_port": redis_pair["limits"]["port"],
