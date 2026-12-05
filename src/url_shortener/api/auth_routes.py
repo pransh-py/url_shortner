@@ -1,6 +1,5 @@
 """Browser-bound sign-in, current session and idempotent logout."""
 
-import asyncio
 import re
 from datetime import UTC, datetime
 
@@ -9,6 +8,12 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
 
 from url_shortener.api.auth import require_csrf, require_origin, resolve_session, session_actor
+from url_shortener.api.openapi_security import (
+    LOGOUT,
+    LOGOUT_RESPONSES,
+    SESSION_OPTIONAL,
+    SESSION_STATUS_RESPONSES,
+)
 from url_shortener.api.problems import Problem, response, unavailable
 from url_shortener.identity.github import ProviderUnavailable, SignInFailed
 from url_shortener.identity.tokens import (
@@ -21,6 +26,7 @@ from url_shortener.identity.tokens import (
     new_secret,
     set_cookie,
 )
+from url_shortener.storage.db import db_deadline
 from url_shortener.storage.rate_limit import RateLimitExceeded
 from url_shortener.storage.redis_guard import RedisUnavailable
 from url_shortener.storage.sessions import (
@@ -30,7 +36,7 @@ from url_shortener.storage.sessions import (
     save_attempt,
 )
 
-router = APIRouter(prefix="/api/v1")
+router = APIRouter(prefix="/api/v1", tags=["session"])
 
 
 async def sign_in_limit(request: Request, scope: str) -> None:
@@ -39,6 +45,13 @@ async def sign_in_limit(request: Request, scope: str) -> None:
             503, "sign_in_unconfigured", "GitHub sign-in is not configured.", retry_after=1
         )
     try:
+        if scope == "start":
+            await request.app.state.ip_limiter.consume_request(
+                request,
+                datetime.now(UTC),
+                request.app.state.settings.sign_in_ip_rate_per_minute,
+                scope="ip-oauth-start",
+            )
         await request.app.state.limiter.consume(
             "global",
             datetime.now(UTC),
@@ -56,7 +69,17 @@ async def sign_in_limit(request: Request, scope: str) -> None:
         raise unavailable() from None
 
 
-@router.get("/session")
+@router.get(
+    "/session",
+    summary="Read the current session (sign-in optional)",
+    description=(
+        "Public session check. Anonymous or invalid sessions return 200 with "
+        "user:null and csrf_token:null; a stale cookie is cleared. A live session "
+        "returns its user and CSRF token. A suspended session returns 403."
+    ),
+    responses=SESSION_STATUS_RESPONSES,
+    openapi_extra={"security": SESSION_OPTIONAL},
+)
 async def current_session(request: Request):
     session = await resolve_session(request)
     if session is None:
@@ -73,7 +96,14 @@ async def current_session(request: Request):
     )
 
 
-@router.get("/auth/github/start")
+@router.get(
+    "/auth/github/start",
+    summary="Start GitHub sign-in (public)",
+    description=(
+        "No existing session is required. Starts a browser-bound sign-in attempt "
+        "and sets the HttpOnly __Host-oauth nonce cookie. Follow sign-in in the same browser."
+    ),
+)
 async def start(request: Request):
     await sign_in_limit(request, "start")
     state, nonce, verifier = new_secret(), new_secret(), new_secret()
@@ -108,12 +138,21 @@ def callback_input(request: Request):
     return states[0], nonce, codes[0] if codes else None, errors[0] if errors else None
 
 
-@router.get("/auth/github/callback")
+@router.get(
+    "/auth/github/callback",
+    summary="Complete GitHub sign-in (public callback)",
+    description=(
+        "No existing session is required. Requires valid OAuth state and the "
+        "__Host-oauth nonce cookie set by /api/v1/auth/github/start in the same browser. "
+        "That cookie binds the sign-in attempt; it is not an API session credential."
+    ),
+)
 async def callback(request: Request):
     consumed = False
+    settings = request.app.state.settings
     try:
-        # Leave half a second for a safe error response before the middleware's 8s backstop.
-        async with asyncio.timeout(7.5):
+        # Preserve the safe-response/cookie cleanup margin even with a lower backstop.
+        async with db_deadline(settings.callback_deadline - 0.5):
             state, nonce, code, error = callback_input(request)
             await sign_in_limit(request, "callback")
             async with request.app.state.pool.connection() as connection:
@@ -173,7 +212,17 @@ async def callback(request: Request):
     return result
 
 
-@router.post("/auth/logout")
+@router.post(
+    "/auth/logout",
+    summary="Sign out (sign-in optional)",
+    description=(
+        "Idempotent: returns 204 when already signed out. An exact app Origin is "
+        "always required. A live session additionally requires its matching "
+        "X-CSRF-Token; a suspended session is treated as anonymous."
+    ),
+    responses=LOGOUT_RESPONSES,
+    openapi_extra={"security": LOGOUT},
+)
 async def logout(request: Request):
     require_origin(request)
     try:

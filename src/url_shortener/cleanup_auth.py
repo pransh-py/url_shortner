@@ -6,6 +6,7 @@ import psycopg
 from psycopg.pq import TransactionStatus
 
 from url_shortener.config import load_settings
+from url_shortener.owner_settings import OwnerSettings
 
 
 def cleanup_auth(connection, *, batch_size: int = 1000) -> tuple[int, int]:
@@ -37,9 +38,10 @@ def cleanup_auth(connection, *, batch_size: int = 1000) -> tuple[int, int]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--batch-size", type=int, default=1000)
+    parser.add_argument("--profile", choices=("local", "production"), default="local")
     args = parser.parse_args()
     try:
-        settings = load_settings()
+        settings = OwnerSettings() if args.profile == "production" else load_settings()
         with psycopg.connect(
             host=settings.pg_host,
             port=settings.pg_port,

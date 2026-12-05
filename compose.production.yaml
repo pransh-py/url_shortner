@@ -1,0 +1,361 @@
+name: url-shortner-prod
+
+x-runtime: &runtime
+  image: ${URLSHORT_IMAGE:?Set a reviewed application image digest}
+  platform: linux/arm64
+  user: "10001:10001"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: [/tmp]
+  pids_limit: 128
+  restart: unless-stopped
+  stop_grace_period: 30s
+  logging: &logs
+    driver: json-file
+    options: {max-size: 10m, max-file: "3"}
+
+x-redirect-environment: &redirect-environment
+  URLSHORT_REDIRECT_ENVIRONMENT: production
+  URLSHORT_REDIRECT_SHORT_ORIGIN: https://${URLSHORT_SHORT_HOST:?}
+  URLSHORT_REDIRECT_PG_HOST: postgres
+  URLSHORT_REDIRECT_PG_PORT: "5432"
+  URLSHORT_REDIRECT_PG_USER: urlshort_redirect_app
+  URLSHORT_REDIRECT_REDIS_CACHE_HOST: redis-cache
+  URLSHORT_REDIRECT_REDIS_CACHE_PORT: "6379"
+  URLSHORT_REDIRECT_REDIS_CACHE_USERNAME: redirect
+  URLSHORT_REDIRECT_REDIS_LIMITS_HOST: redis-limits
+  URLSHORT_REDIRECT_REDIS_LIMITS_PORT: "6379"
+  URLSHORT_REDIRECT_REDIS_LIMITS_USERNAME: redirect
+  URLSHORT_REDIRECT_TRUSTED_PROXY_CIDRS: '["10.89.1.2/32"]'
+  URLSHORT_REDIRECT_QUEUE_REGION: ${URLSHORT_QUEUE_REGION:?}
+  URLSHORT_REDIRECT_QUEUE_URL: ${URLSHORT_QUEUE_URL:?}
+
+x-redirect: &redirect
+  <<: *runtime
+  command: [python, -m, url_shortener.serve, redirect]
+  mem_limit: 256m
+  cpus: 0.75
+  environment: *redirect-environment
+  networks: [edge, pg, redis]
+  secrets:
+    - {source: redirect-pg, target: /app/.local/secrets/redirect/URLSHORT_REDIRECT_PG_PASSWORD}
+    - {source: redirect-ip, target: /app/.local/secrets/redirect/URLSHORT_REDIRECT_IP_HASH_KEY}
+    - {source: redirect-cache, target: /app/.local/secrets/redirect/URLSHORT_REDIRECT_REDIS_CACHE_PASSWORD}
+    - {source: redirect-limits, target: /app/.local/secrets/redirect/URLSHORT_REDIRECT_REDIS_LIMITS_PASSWORD}
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis-cache: {condition: service_healthy}
+    redis-limits: {condition: service_healthy}
+  healthcheck:
+    test: [CMD, python, -c, "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8201/livez',headers={'Host':'${URLSHORT_SHORT_HOST:?}'}); urllib.request.urlopen(r,timeout=1).close()"]
+    interval: 10s
+    timeout: 2s
+    retries: 3
+
+x-worker-environment: &worker-environment
+  URLSHORT_WORKER_ENVIRONMENT: production
+  URLSHORT_WORKER_PG_HOST: postgres
+  URLSHORT_WORKER_PG_PORT: "5432"
+  URLSHORT_WORKER_PG_USER: urlshort_worker_app
+  URLSHORT_WORKER_QUEUE_REGION: ${URLSHORT_QUEUE_REGION:?}
+  URLSHORT_WORKER_QUEUE_URL: ${URLSHORT_QUEUE_URL:?}
+  URLSHORT_WORKER_QUEUE_RETENTION_CHECK: required
+
+x-worker: &worker
+  <<: *runtime
+  command: [python, -m, url_shortener.worker]
+  mem_limit: 192m
+  cpus: 0.25
+  environment: *worker-environment
+  networks: [pg, worker-egress]
+  tmpfs: [/tmp, "/app/.local/run:uid=10001,gid=10001,mode=0700"]
+  secrets:
+    - {source: worker-pg, target: /app/.local/secrets/worker/URLSHORT_WORKER_PG_PASSWORD}
+  depends_on:
+    postgres: {condition: service_healthy}
+
+x-owner: &owner
+  <<: *runtime
+  profiles: [ops]
+  restart: "no"
+  mem_limit: 192m
+  cpus: 0.5
+  networks: [pg]
+  environment:
+    URLSHORT_OWNER_PG_HOST: postgres
+  secrets:
+    - {source: owner-pg, target: /app/.local/secrets/owner/URLSHORT_OWNER_PG_PASSWORD}
+  depends_on:
+    postgres: {condition: service_healthy}
+
+services:
+  caddy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    sysctls: {net.ipv4.ip_unprivileged_port_start: "0"}
+    tmpfs: [/tmp]
+    pids_limit: 64
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *logs
+    mem_limit: 128m
+    cpus: 0.25
+    ports: ["80:80/tcp", "443:443/tcp"]
+    networks:
+      edge: {ipv4_address: 10.89.1.2}
+    environment:
+      URLSHORT_APP_HOST: ${URLSHORT_APP_HOST:?}
+      URLSHORT_SHORT_HOST: ${URLSHORT_SHORT_HOST:?}
+      URLSHORT_ACME_CA: ${URLSHORT_ACME_CA:?}
+      URLSHORT_CADDY_TLS: ${URLSHORT_CADDY_TLS:?}
+    volumes:
+      - ./infra/caddy/Caddyfile.production:/etc/caddy/Caddyfile:ro
+      # Host creates these owned by UID10001, mode0700, before first start.
+      - ${URLSHORT_CADDY_DATA_DIR:?}:/data
+      - ${URLSHORT_CADDY_CONFIG_DIR:?}:/config
+
+  management:
+    <<: *runtime
+    command: [python, -m, url_shortener.serve, management]
+    mem_limit: 256m
+    cpus: 0.5
+    networks: [edge, pg, redis]
+    environment:
+      URLSHORT_MANAGEMENT_ENVIRONMENT: production
+      URLSHORT_MANAGEMENT_APP_ORIGIN: https://${URLSHORT_APP_HOST:?}
+      URLSHORT_MANAGEMENT_SHORT_ORIGIN: https://${URLSHORT_SHORT_HOST:?}
+      URLSHORT_MANAGEMENT_GITHUB_CLIENT_ID: ${URLSHORT_GITHUB_CLIENT_ID:?}
+      URLSHORT_MANAGEMENT_GITHUB_ALLOWED_IDS: ${URLSHORT_GITHUB_ALLOWED_IDS:?}
+      URLSHORT_MANAGEMENT_GITHUB_ADMIN_IDS: ${URLSHORT_GITHUB_ADMIN_IDS:-[]}
+      URLSHORT_MANAGEMENT_PG_HOST: postgres
+      URLSHORT_MANAGEMENT_PG_PORT: "5432"
+      URLSHORT_MANAGEMENT_PG_USER: urlshort_management_app
+      URLSHORT_MANAGEMENT_REDIS_CACHE_HOST: redis-cache
+      URLSHORT_MANAGEMENT_REDIS_CACHE_PORT: "6379"
+      URLSHORT_MANAGEMENT_REDIS_CACHE_USERNAME: management
+      URLSHORT_MANAGEMENT_REDIS_LIMITS_HOST: redis-limits
+      URLSHORT_MANAGEMENT_REDIS_LIMITS_PORT: "6379"
+      URLSHORT_MANAGEMENT_REDIS_LIMITS_USERNAME: management
+      URLSHORT_MANAGEMENT_TRUSTED_PROXY_CIDRS: '["10.89.1.2/32"]'
+    secrets:
+      - {source: management-pg, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_PG_PASSWORD}
+      - {source: management-ip, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_IP_HASH_KEY}
+      - {source: management-oauth, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_GITHUB_CLIENT_SECRET}
+      - {source: management-cache, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_REDIS_CACHE_PASSWORD}
+      - {source: management-limits, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_REDIS_LIMITS_PASSWORD}
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis-cache: {condition: service_healthy}
+      redis-limits: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; r=urllib.request.Request('http://127.0.0.1:8101/livez',headers={'Host':'${URLSHORT_APP_HOST:?}'}); urllib.request.urlopen(r,timeout=1).close()"]
+      interval: 10s
+      timeout: 2s
+      retries: 3
+
+  redirect-a: *redirect
+  redirect-b: *redirect
+  worker: *worker
+
+  postgres:
+    image: postgres:18.6-bookworm@sha256:afc7e2d441324c0388fa80c3d24f733b4194a4eb7f47dd8ee2b08eb1a24a647c
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/tmp, /var/run/postgresql]
+    pids_limit: 128
+    stop_grace_period: 30s
+    logging: *logs
+    networks: [pg]
+    mem_limit: 512m
+    cpus: 0.75
+    shm_size: 128m
+    command: [postgres, -c, max_connections=100, -c, log_min_messages=log,
+      -c, log_min_error_statement=panic, -c, log_statement=none,
+      -c, log_min_duration_statement=-1, -c, log_parameter_max_length=0,
+      -c, log_parameter_max_length_on_error=0, -c, log_lock_waits=off,
+      -c, log_error_verbosity=terse]
+    environment:
+      POSTGRES_DB: url_shortener
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser_password
+      APP_DB_USER: urlshort_owner
+    secrets:
+      - {source: postgres-admin, target: pg_superuser_password}
+      - {source: postgres-owner, target: pg_app_password}
+    volumes:
+      - pg-data:/var/lib/postgresql
+      - ./infra/compose/postgres/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d url_shortener"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  redis-cache:
+    image: redis:8.2.10-alpine@sha256:b51665e66f00759be7c3152ad5ac3c66fb2f619c13ef62dea7cc1f9914524635
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/data, /tmp]
+    pids_limit: 64
+    stop_grace_period: 30s
+    logging: *logs
+    networks: [redis]
+    mem_limit: 192m
+    cpus: 0.25
+    command: [redis-server, /etc/redis/redis.conf]
+    volumes: [./infra/compose/redis/cache.production.conf:/etc/redis/redis.conf:ro]
+    secrets:
+      - {source: cache-acl, target: users.acl}
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli ping | grep -q '^NOAUTH'"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  redis-limits:
+    image: redis:8.2.10-alpine@sha256:b51665e66f00759be7c3152ad5ac3c66fb2f619c13ef62dea7cc1f9914524635
+    restart: unless-stopped
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    tmpfs: [/data, /tmp]
+    pids_limit: 64
+    stop_grace_period: 30s
+    logging: *logs
+    networks: [redis]
+    mem_limit: 64m
+    cpus: 0.25
+    command: [redis-server, /etc/redis/redis.conf]
+    volumes: [./infra/compose/redis/limits.production.conf:/etc/redis/redis.conf:ro]
+    secrets:
+      - {source: limits-acl, target: users.acl}
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli ping | grep -q '^NOAUTH'"]
+      interval: 3s
+      timeout: 2s
+      retries: 20
+
+  migrate:
+    <<: *owner
+    command: [python, -m, url_shortener.migrate, --profile, production]
+
+  roles:
+    <<: *runtime
+    profiles: [ops]
+    restart: "no"
+    mem_limit: 192m
+    cpus: 0.5
+    networks: [pg]
+    command: [python, -m, url_shortener.ops.roles, --profile, production,
+      --host, postgres, --port, "5432", --admin-password-file, /run/secrets/admin,
+      --management-user, urlshort_management_app, --redirect-user, urlshort_redirect_app,
+      --worker-user, urlshort_worker_app,
+      --management-password-file, /run/secrets/management,
+      --redirect-password-file, /run/secrets/redirect,
+      --worker-password-file, /run/secrets/worker]
+    secrets:
+      - {source: operator-admin, target: admin}
+      - {source: management-pg, target: management}
+      - {source: redirect-pg, target: redirect}
+      - {source: worker-pg, target: worker}
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  cleanup-auth:
+    <<: *owner
+    command: [python, -m, url_shortener.cleanup_auth, --profile, production]
+  cleanup-receipts:
+    <<: *owner
+    command: [python, -m, url_shortener.cleanup_receipts, --profile, production]
+  cleanup-analytics:
+    <<: *worker
+    profiles: [ops]
+    restart: "no"
+    command: [python, -m, url_shortener.cleanup_analytics]
+  worker-health:
+    <<: *worker
+    profiles: [ops]
+    restart: "no"
+    command: [python, -m, url_shortener.worker.health]
+
+  redis-acl:
+    <<: *runtime
+    profiles: [ops]
+    restart: "no"
+    network_mode: none
+    mem_limit: 128m
+    cpus: 0.25
+    command: [python, -m, url_shortener.ops.redis_acl, cache,
+      --management-password-file, /run/secrets/management,
+      --redirect-password-file, /run/secrets/redirect,
+      --output, /output/cache.acl]
+    secrets:
+      - {source: management-cache, target: management}
+      - {source: redirect-cache, target: redirect}
+    # Before rendering: this output directory must be writable by UID10001.
+    # After BOTH render jobs, the host operator must run as root:
+    # chown 999:999 "$URLSHORT_SECRETS_DIR"/redis/{cache,limits}.acl
+    # chmod 0400 "$URLSHORT_SECRETS_DIR"/redis/{cache,limits}.acl
+    # UID999 Redis cannot read files still owned by the UID10001 renderer.
+    volumes: ['${URLSHORT_SECRETS_DIR:?}/redis:/output']
+
+  redis-acl-limits:
+    <<: *runtime
+    profiles: [ops]
+    restart: "no"
+    network_mode: none
+    mem_limit: 128m
+    cpus: 0.25
+    command: [python, -m, url_shortener.ops.redis_acl, limits,
+      --management-password-file, /run/secrets/management,
+      --redirect-password-file, /run/secrets/redirect,
+      --output, /output/limits.acl]
+    secrets:
+      - {source: management-limits, target: management}
+      - {source: redirect-limits, target: redirect}
+    # Same host ownership transfer as redis-acl; output directory writable by10001.
+    volumes: ['${URLSHORT_SECRETS_DIR:?}/redis:/output']
+
+networks:
+  edge:
+    ipam: {config: [{subnet: 10.89.1.0/24}]}
+  pg:
+    internal: true
+    ipam: {config: [{subnet: 10.89.2.0/24}]}
+  redis:
+    internal: true
+    ipam: {config: [{subnet: 10.89.3.0/24}]}
+  worker-egress:
+    ipam: {config: [{subnet: 10.89.4.0/24}]}
+
+volumes:
+  pg-data:
+
+secrets:
+  management-pg: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_PG_PASSWORD'}
+  management-ip: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_IP_HASH_KEY'}
+  management-oauth: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_GITHUB_CLIENT_SECRET'}
+  management-cache: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_REDIS_CACHE_PASSWORD'}
+  management-limits: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_REDIS_LIMITS_PASSWORD'}
+  redirect-pg: {file: '${URLSHORT_SECRETS_DIR:?}/redirect/URLSHORT_REDIRECT_PG_PASSWORD'}
+  redirect-ip: {file: '${URLSHORT_SECRETS_DIR:?}/redirect/URLSHORT_REDIRECT_IP_HASH_KEY'}
+  redirect-cache: {file: '${URLSHORT_SECRETS_DIR:?}/redirect/URLSHORT_REDIRECT_REDIS_CACHE_PASSWORD'}
+  redirect-limits: {file: '${URLSHORT_SECRETS_DIR:?}/redirect/URLSHORT_REDIRECT_REDIS_LIMITS_PASSWORD'}
+  worker-pg: {file: '${URLSHORT_SECRETS_DIR:?}/worker/URLSHORT_WORKER_PG_PASSWORD'}
+  owner-pg: {file: '${URLSHORT_SECRETS_DIR:?}/owner/URLSHORT_OWNER_PG_PASSWORD'}
+  # Duplicate DB bootstrap copies have UID999; operator/app copies have UID10001.
+  # Values match, but host files differ so each can be mode0400 for its process.
+  postgres-admin: {file: '${URLSHORT_SECRETS_DIR:?}/postgres/pg_admin_password'}
+  postgres-owner: {file: '${URLSHORT_SECRETS_DIR:?}/postgres/pg_owner_password'}
+  operator-admin: {file: '${URLSHORT_SECRETS_DIR:?}/operator/pg_admin_password'}
+  # Required AFTER rendering and BEFORE Redis starts, as root on the host:
+  # chown 999:999 "$URLSHORT_SECRETS_DIR"/redis/{cache,limits}.acl
+  # chmod 0400 "$URLSHORT_SECRETS_DIR"/redis/{cache,limits}.acl
+  # Rendering output directory must first be writable by UID10001.
+  cache-acl: {file: '${URLSHORT_SECRETS_DIR:?}/redis/cache.acl'}
+  limits-acl: {file: '${URLSHORT_SECRETS_DIR:?}/redis/limits.acl'}

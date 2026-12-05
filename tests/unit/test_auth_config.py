@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from url_shortener.config import Settings
+from url_shortener.config import ManagementSettings, Settings
 
 
 def config(**changes):
@@ -16,7 +16,7 @@ def config(**changes):
         "github_allowed_ids": [101, 202],
         "github_admin_ids": [101],
     }
-    return Settings(_env_file=None, _secrets_dir=None, **{**values, **changes})
+    return Settings(_env_file=None, _secrets_dir=(), **{**values, **changes})
 
 
 def test_oauth_config_is_secure_redacted_and_cannot_override_provider():
@@ -66,17 +66,18 @@ def test_accepted_origins_route_standard_client_host_headers(app_origin, short_o
 
     import httpx
 
-    from url_shortener.api.app import create_app
+    from url_shortener.api.app import create_management_app
 
     async def scenario():
-        settings = Settings(
+        settings = ManagementSettings(
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
             _env_file=None,
-            _secrets_dir=None,
+            _secrets_dir=(),
             pg_password="synthetic",
             app_origin=app_origin,
             short_origin=short_origin,
         )
-        app = create_app(settings)
+        app = create_management_app(settings)
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=settings.app_origin
         ) as client:

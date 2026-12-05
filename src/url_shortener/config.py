@@ -1,16 +1,18 @@
 """Validated local configuration; credentials never appear in representations."""
 
-import ipaddress
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from url_shortener.profile import ProfileSettings, is_local_host, normalize_origin
+from url_shortener.runtime import RuntimeSettings
+
 GitHubId = Annotated[int, Field(strict=True, gt=0, le=9223372036854775807)]
 
 
-class Settings(BaseSettings):
+class Settings(ProfileSettings, BaseSettings):
     """Run local commands from the repository root; environment overrides files."""
 
     model_config = SettingsConfigDict(
@@ -22,7 +24,6 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    environment: Literal["local"] = "local"
     app_origin: str = "http://app.localhost:8000"
     short_origin: str = "http://s.localhost:8000"
     local_fixture_auth: bool = False
@@ -37,39 +38,15 @@ class Settings(BaseSettings):
 
     @field_validator("app_origin", "short_origin")
     @classmethod
+    def origin_syntax(cls, value: str) -> str:
+        return normalize_origin(value)
+
+    @classmethod
     def local_origin(cls, value: str) -> str:
-        try:
-            if any(ord(c) <= 32 or ord(c) >= 127 for c in value) or "\\" in value:
-                raise ValueError
-            parsed = urlsplit(value)
-            host = parsed.hostname or ""
-            local = host == "localhost" or host.endswith(".localhost")
-            if not local:
-                address = ipaddress.ip_address(host)
-                local = address.is_loopback
-                host = address.compressed
-            if (
-                parsed.scheme not in {"http", "https"}
-                or not local
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.path
-                or parsed.query
-                or parsed.fragment
-            ):
-                raise ValueError
-            port = parsed.port
-            if port is not None and not 1 <= port <= 65535:
-                raise ValueError
-            # Standard clients omit default ports and compress IPv6 in Host/Origin.
-            authority = f"[{host}]" if ":" in host else host.lower()
-            if port is not None and port != {"http": 80, "https": 443}[parsed.scheme]:
-                authority = f"{authority}:{port}"
-            return f"{parsed.scheme}://{authority}"
-        except ValueError:
-            raise ValueError(
-                "Must be an HTTP(S) loopback/.localhost origin without a path."
-            ) from None
+        origin = normalize_origin(value)
+        if not is_local_host(urlsplit(origin).hostname):
+            raise ValueError("Must be an HTTP(S) loopback/.localhost origin without a path.")
+        return origin
 
     @property
     def github_callback_url(self) -> str:
@@ -107,16 +84,43 @@ class Settings(BaseSettings):
             raise ValueError("Enabling local fixtures requires a key of at least 32 characters.")
         return self
 
-    pg_host: Literal["127.0.0.1", "localhost", "::1"] = "127.0.0.1"
+    pg_host: Literal["127.0.0.1", "localhost", "::1", "postgres"] = "127.0.0.1"
     pg_port: int = Field(default=15432, ge=1, le=65535)
     pg_db: str = Field(default="url_shortener", pattern=r"^[a-z_][a-z0-9_]*$")
     pg_user: str = Field(default="url_shortener_dev", pattern=r"^[a-z_][a-z0-9_]*$")
     pg_password: SecretStr = Field(min_length=1, repr=False)
-    redis_cache_host: Literal["127.0.0.1", "localhost", "::1"] = "127.0.0.1"
+    redis_cache_host: Literal["127.0.0.1", "localhost", "::1", "redis-cache"] = "127.0.0.1"
     redis_cache_port: int = Field(default=16379, ge=1, le=65535)
-    redis_limits_host: Literal["127.0.0.1", "localhost", "::1"] = "127.0.0.1"
+    redis_limits_host: Literal["127.0.0.1", "localhost", "::1", "redis-limits"] = "127.0.0.1"
     redis_limits_port: int = Field(default=16380, ge=1, le=65535)
 
 
 def load_settings() -> Settings:
     return Settings()
+
+
+class ManagementSettings(RuntimeSettings, Settings):
+    """Runtime settings never fall back to the operator's dotenv or credentials."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="URLSHORT_MANAGEMENT_",
+        env_file=".env.management",
+        env_file_encoding="utf-8",
+        secrets_dir=".local/secrets/management",
+        extra="forbid",
+        hide_input_in_errors=True,
+    )
+
+    pg_user: str = Field(default="urlshort_management_dev", pattern=r"^[a-z_][a-z0-9_]*$")
+    pool_max_size: int = Field(default=10, ge=1, le=20)
+    sign_in_ip_rate_per_minute: int = Field(default=10, ge=1, le=2147483647)
+
+    @model_validator(mode="after")
+    def production_login(self):
+        if self.environment == "production" and (
+            self.github_client_id is None
+            or self.local_fixture_auth
+            or self.local_fixture_key is not None
+        ):
+            raise ValueError("Production requires GitHub login and no fixtures")
+        return self

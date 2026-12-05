@@ -1,11 +1,14 @@
+import argparse
 import hashlib
 import re
+import sys
 from importlib.resources import files
 
 import psycopg
 from psycopg.pq import TransactionStatus
 
 from url_shortener.config import load_settings
+from url_shortener.owner_settings import OwnerSettings
 
 
 class MigrationError(Exception):
@@ -72,9 +75,12 @@ def apply_migrations(connection, migrations=None) -> list[str]:
     return applied
 
 
-def main() -> int:
+def main(argv=()) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("local", "production"), default="local")
+    args = parser.parse_args(argv)
     try:
-        settings = load_settings()
+        settings = OwnerSettings() if args.profile == "production" else load_settings()
 
         with psycopg.connect(
             host=settings.pg_host,
@@ -104,4 +110,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

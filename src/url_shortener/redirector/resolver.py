@@ -10,6 +10,7 @@ from psycopg.rows import class_row
 from url_shortener.api.problems import Problem, not_found, unavailable
 from url_shortener.domain.codes import is_valid_code
 from url_shortener.domain.resolution import ResolvedLink
+from url_shortener.storage.db import db_deadline
 from url_shortener.storage.link_cache import FRESH_SECONDS, CacheEntry, safe_target
 
 MAX_FLIGHTS = 200
@@ -39,7 +40,7 @@ class Resolver:
                 )
                 return await cursor.fetchone()
 
-    def _decide(self, link: ResolvedLink | None, now: float) -> str:
+    def _decide(self, link: ResolvedLink | None, now: float) -> ResolvedLink:
         if link is None or link.state in {"blocked", "deleted"}:
             raise not_found()
         if link.state == "disabled" or (
@@ -49,10 +50,10 @@ class Resolver:
         if not safe_target(link.target_url):
             self.metrics["unsafe_stored_target"] += 1
             raise unavailable()
-        return link.target_url
+        return link
 
     async def _fill(self, code: str) -> CacheEntry | None:
-        async with asyncio.timeout(SOURCE_DEADLINE):
+        async with db_deadline(self.settings.request_deadline):
             for _ in range(2):
                 anchor = self.clock()  # Before pool acquisition AND the primary statement snapshot.
                 link = await self._read_source(code)
@@ -82,7 +83,7 @@ class Resolver:
     async def _source(self, code: str) -> CacheEntry | None:
         flight = self.flights.get(code)
         if flight is None:
-            if len(self.flights) >= MAX_FLIGHTS:
+            if len(self.flights) >= self.settings.max_flights:
                 self.metrics["flight_rejects"] += 1
                 raise unavailable()
             flight = Flight(asyncio.create_task(self._fill(code)))
@@ -105,7 +106,7 @@ class Resolver:
                 flight.task.cancel()
                 await asyncio.gather(flight.task, return_exceptions=True)
 
-    async def resolve(self, code: str) -> str:
+    async def resolve(self, code: str) -> ResolvedLink:
         if not is_valid_code(code):
             raise not_found()
         if self.cache is not None:

@@ -91,7 +91,7 @@ def test_provider_hang_is_bounded_and_does_not_own_database_connections(session_
         tasks = [asyncio.create_task(b.get(url)) for b, url in zip(browsers, pending, strict=True)]
         try:
             async with asyncio.timeout(2):
-                while app.state.github_provider.active != 5:
+                while app.management.state.github_provider.active != 5:
                     await asyncio.sleep(0.005)
                 while not any(task.done() for task in tasks):
                     await asyncio.sleep(0.005)
@@ -99,7 +99,7 @@ def test_provider_hang_is_bounded_and_does_not_own_database_connections(session_
             # pool_size includes connections still opening in the pool's background workers.
             async with asyncio.timeout(1):
                 while True:
-                    stats = app.state.pool.get_stats()
+                    stats = app.management.state.pool.get_stats()
                     if stats["pool_available"] == stats["pool_size"]:
                         break
                     await asyncio.sleep(0.005)
@@ -110,7 +110,7 @@ def test_provider_hang_is_bounded_and_does_not_own_database_connections(session_
             await asyncio.gather(*tasks, return_exceptions=True)
             for browser in browsers:
                 await browser.aclose()
-        assert app.state.github_provider.active == 0
+        assert app.management.state.github_provider.active == 0
 
     lab.run(scenario)
 
@@ -233,3 +233,21 @@ def test_duplicate_session_cookies_and_fixture_headers_do_not_grant_authority(se
         assert session["user"] is not None
 
     lab.run(scenario)
+
+
+def test_lowered_callback_budget_preserves_cookie_cleanup(session_lab):
+    from url_shortener.identity.tokens import OAUTH_COOKIE
+
+    async def scenario(apps, browser):
+        started = await browser.get("/api/v1/auth/github/start")
+        target = session_lab.provider.authorize(started.headers["location"])
+        session_lab.provider.mode = "hang"
+        result = await asyncio.wait_for(browser.get(target), timeout=0.9)
+        assert result.status_code == 503
+        assert result.json()["code"] == "dependency_unavailable"
+        assert result.headers["referrer-policy"] == "no-referrer"
+        assert "Max-Age=0" in result.headers["set-cookie"]
+        assert OAUTH_COOKIE not in browser.cookies
+        assert apps.management.state.github_provider.active == 0
+
+    session_lab.run(scenario, callback_deadline=1)

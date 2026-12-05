@@ -5,9 +5,15 @@ from fastapi.responses import Response
 
 from url_shortener.api.auth import authenticate, recheck_actor
 from url_shortener.api.lifecycle import resource_id
+from url_shortener.api.openapi_security import (
+    ADMIN_RESPONSES,
+    ADMIN_WRITE_DESCRIPTION,
+    SESSION_WRITE,
+)
 from url_shortener.api.problems import Problem, not_found
+from url_shortener.observability import audit
 
-router = APIRouter(prefix="/api/v1/admin/users")
+router = APIRouter(prefix="/api/v1/admin/users", tags=["admin"])
 
 
 async def change_user(request: Request, id: str, *, suspend: bool):
@@ -39,14 +45,27 @@ async def change_user(request: Request, id: str, *, suspend: bool):
                     "WHERE user_id = %s AND revoked_at IS NULL",
                     (target_id,),
                 )
+    audit(actor, "suspend" if suspend else "reinstate", user_id=target_id)
     return Response(status_code=204)
 
 
-@router.post("/{id}/suspend")
+@router.post(
+    "/{id}/suspend",
+    summary="Suspend a user (administrator)",
+    description=ADMIN_WRITE_DESCRIPTION,
+    responses=ADMIN_RESPONSES,
+    openapi_extra={"security": SESSION_WRITE, "x-required-role": "admin"},
+)
 async def suspend_user(id: str, request: Request):
     return await change_user(request, id, suspend=True)
 
 
-@router.post("/{id}/reinstate")
+@router.post(
+    "/{id}/reinstate",
+    summary="Reinstate a user (administrator)",
+    description=ADMIN_WRITE_DESCRIPTION,
+    responses=ADMIN_RESPONSES,
+    openapi_extra={"security": SESSION_WRITE, "x-required-role": "admin"},
+)
 async def reinstate_user(id: str, request: Request):
     return await change_user(request, id, suspend=False)

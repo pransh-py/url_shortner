@@ -85,7 +85,7 @@ def test_loss_after_commit_replays_the_same_result(api_lab):
             async def discard(message):
                 saved.append(message)
 
-            await app(scope, receive, discard)
+            await app.management(scope, receive, discard)
             raise OSError("simulated transport loss after the application finished")
 
         async with httpx.AsyncClient(
@@ -121,7 +121,7 @@ def test_ten_simultaneous_duplicates_create_once(api_lab):
         assert all(r.status_code in (201, 409) for r in results), [r.status_code for r in results]
         bodies = [r.json() for r in results if r.status_code == 201]
         assert bodies and all(value == bodies[0] for value in bodies)
-        assert app.state.admission["management"] == 0
+        assert app.management.state.admission["management"] == 0
 
     api_lab.run(scenario)
     assert counts(api_lab) == (1, 1)
@@ -345,7 +345,7 @@ def test_twenty_concurrent_distinct_keys_for_one_owner(api_lab):
             "first-wave unavailable causes:",
             {
                 key: value
-                for key, value in app.state.metrics.items()
+                for key, value in app.management.state.metrics.items()
                 if key.startswith("unavailable_")
             },
         )

@@ -20,6 +20,7 @@ from url_shortener.domain.lifecycle import (
     delete_target,
     owner_target,
 )
+from url_shortener.observability import audit
 from url_shortener.storage.links import apply_lifecycle_change, load_link_for_update
 
 
@@ -96,6 +97,7 @@ async def mutate_link(request, actor, link_id: UUID, *, action: str, patch: Patc
                     changed = updated.version != current.version
         # Exiting both transaction and mutation timeout precedes expendable cache work.
         if changed:
+            audit(actor, action, code=updated.code, version=updated.version)
             await invalidate(request, updated.code)
         return updated
     except MissingVersion:

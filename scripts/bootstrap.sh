@@ -37,7 +37,19 @@ import secrets
 directory = Path('.local/secrets')
 directory.mkdir(parents=True, exist_ok=True)
 directory.chmod(0o700)
-for name in ('pg_superuser_password', 'URLSHORT_PG_PASSWORD', 'URLSHORT_LOCAL_FIXTURE_KEY'):
+for service in ('management', 'redirect', 'worker'):
+    child = directory / service
+    child.mkdir(exist_ok=True)
+    child.chmod(0o700)
+for name in (
+    'pg_superuser_password', 'URLSHORT_PG_PASSWORD', 'URLSHORT_LOCAL_FIXTURE_KEY',
+    'management/URLSHORT_MANAGEMENT_PG_PASSWORD',
+    'management/URLSHORT_MANAGEMENT_LOCAL_FIXTURE_KEY',
+    'redirect/URLSHORT_REDIRECT_PG_PASSWORD',
+    'worker/URLSHORT_WORKER_PG_PASSWORD',
+    'management/URLSHORT_MANAGEMENT_IP_HASH_KEY',
+    'redirect/URLSHORT_REDIRECT_IP_HASH_KEY',
+):
     target = directory / name
     try:
         fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -47,13 +59,14 @@ for name in ('pg_superuser_password', 'URLSHORT_PG_PASSWORD', 'URLSHORT_LOCAL_FI
         continue
     with os.fdopen(fd, 'w') as stream:
         stream.write(secrets.token_hex(24) + '\n')
-try:
-    fd = os.open('.env', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-except FileExistsError:
-    pass
-else:
-    with os.fdopen(fd, 'w') as stream:
-        stream.write(Path('.env.example').read_text())
+for name in ('.env', '.env.management', '.env.redirect', '.env.worker'):
+    try:
+        fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        pass
+    else:
+        with os.fdopen(fd, 'w') as stream:
+            stream.write(Path(name + '.example').read_text())
 print('Local configuration and password files are ready; existing values were preserved.')
 PY
 
@@ -61,4 +74,7 @@ export UV_PYTHON_DOWNLOADS=never
 export UV_CACHE_DIR="$project_root/.local/cache/uv"
 "$tool_dir/bin/uv" --no-config sync --frozen --no-build --default-index https://pypi.org/simple
 .venv/bin/python -m url_shortener.doctor --config-only
-printf '%s\n' 'Ready. Start the three local services with: docker compose up -d --wait'
+.venv/bin/python -m url_shortener.doctor --service management --config-only
+.venv/bin/python -m url_shortener.doctor --service redirect --config-only
+.venv/bin/python -m url_shortener.doctor --service worker --config-only
+printf '%s\n' 'Ready. Start local PostgreSQL, Redis and queue services: docker compose up -d --wait'

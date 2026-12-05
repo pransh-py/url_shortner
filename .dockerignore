@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!.python-version
+!pyproject.toml
+!uv.lock
+!src/
+!src/**
+**/__pycache__/
+**/*.py[cod]
+**/.env*
+**/.local/
+**/*.md

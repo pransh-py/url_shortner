@@ -1,0 +1,75 @@
+# Local loopback HTTP. Public TLS and network-isolated proxy identity are Stage8.
+{
+	admin off
+	auto_https off
+	# Actual upstream-failure probes verified no request/header/query canaries
+	# survive this filter. Runtime messages retain the internal upstream error.
+	log {
+		level WARN
+		format filter {
+			wrap json
+			fields {
+				request delete
+				error delete
+				err_trace delete
+			}
+		}
+	}
+	servers {
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 10s
+			idle 30s
+		}
+	}
+}
+
+http://:8000 {
+	bind 127.0.0.1
+	@internal path /livez /readyz /metrics
+	# Keep the guard in the same mutually exclusive handle group as proxying.
+	handle @internal {
+		respond "Not found" 404
+	}
+
+	@app host app.localhost
+	handle @app {
+		reverse_proxy 127.0.0.1:8101 {
+			health_uri /livez
+			health_interval 2s
+			health_timeout 500ms
+			health_headers {
+				Host app.localhost:8000
+			}
+			transport http {
+				dial_timeout 100ms
+				response_header_timeout 9s
+			}
+		}
+	}
+
+	@short host s.localhost
+	handle @short {
+		reverse_proxy 127.0.0.1:8201 127.0.0.1:8202 {
+			lb_policy round_robin
+			lb_try_duration 250ms
+			lb_try_interval 25ms
+			lb_retry_match method GET HEAD
+			health_uri /livez
+			health_interval 2s
+			health_timeout 500ms
+			health_headers {
+				Host s.localhost:8000
+			}
+			transport http {
+				dial_timeout 100ms
+				response_header_timeout 2s
+			}
+		}
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
