@@ -1,0 +1,84 @@
+{
+	admin off
+	acme_ca {$URLSHORT_ACME_CA}
+	log {
+		level WARN
+		format filter {
+			wrap json
+			fields {
+				request delete
+				error delete
+				err_trace delete
+			}
+		}
+	}
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 10s
+			idle 30s
+		}
+	}
+}
+
+{$URLSHORT_APP_HOST} {
+	tls {$URLSHORT_CADDY_TLS}
+	@internal path /livez /readyz /metrics
+	handle @internal {
+		respond "Not found" 404
+	}
+	handle {
+		reverse_proxy management:8101 {
+			health_uri /livez
+			health_interval 2s
+			health_timeout 500ms
+			health_headers {
+				Host {$URLSHORT_APP_HOST}
+			}
+			transport http {
+				dial_timeout 100ms
+				response_header_timeout 9s
+			}
+		}
+	}
+}
+
+{$URLSHORT_SHORT_HOST} {
+	tls {$URLSHORT_CADDY_TLS}
+	@internal path /livez /readyz /metrics
+	handle @internal {
+		respond "Not found" 404
+	}
+	handle {
+		reverse_proxy redirect-a:8201 redirect-b:8201 {
+			lb_policy round_robin
+			lb_try_duration 250ms
+			lb_try_interval 25ms
+			lb_retry_match method GET HEAD
+			health_uri /livez
+			health_interval 2s
+			health_timeout 500ms
+			health_headers {
+				Host {$URLSHORT_SHORT_HOST}
+			}
+			transport http {
+				dial_timeout 100ms
+				response_header_timeout 2s
+			}
+		}
+	}
+}
+
+# A request with valid TLS SNI but an unknown HTTP Host must not fall through
+# to Caddy's empty200 default. Known sites above take precedence.
+https:// {
+	respond "Not found" 404
+}
+
+http:// {
+	@known host {$URLSHORT_APP_HOST} {$URLSHORT_SHORT_HOST}
+	redir @known https://{host}{uri} 308
+	respond "Not found" 404
+}

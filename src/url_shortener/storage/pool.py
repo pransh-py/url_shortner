@@ -2,6 +2,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from url_shortener.config import ManagementSettings
 from url_shortener.redirector.settings import RedirectSettings
+from url_shortener.storage.db import BoundedAsyncConnection
 from url_shortener.storage.permissions import RuntimeRoleError, Service, validate_runtime_role
 
 POOL_MAX_SIZE = 10
@@ -20,7 +21,11 @@ def create_pool(
     if service not in ("management", "redirect") or not 1 <= max_size <= 20:
         raise ValueError("Invalid runtime pool configuration")
 
+    statement_timeout_ms = 300 if service == "redirect" else STATEMENT_TIMEOUT_MS
+
     async def configure(connection):
+        connection.default_wait_cap = statement_timeout_ms / 1000 + 0.5
+        connection.bound_metrics = metrics
         try:
             await validate_runtime_role(connection, service=service)
         except RuntimeRoleError:
@@ -28,6 +33,7 @@ def create_pool(
             raise
 
     return AsyncConnectionPool(
+        connection_class=BoundedAsyncConnection,
         kwargs={
             "host": settings.pg_host,
             "port": settings.pg_port,
@@ -37,14 +43,14 @@ def create_pool(
             "connect_timeout": 2,
             "autocommit": True,
             "options": (
-                f"-c statement_timeout={300 if service == 'redirect' else STATEMENT_TIMEOUT_MS} "
+                f"-c statement_timeout={statement_timeout_ms} "
                 f"-c application_name=urlshort-{service}"
             ),
         },
         min_size=1,
         max_size=max_size,
-        max_waiting=POOL_MAX_WAITING,
-        timeout=ACQUIRE_TIMEOUT_SECONDS,
+        max_waiting=settings.pool_max_waiting,
+        timeout=settings.pool_acquire_timeout,
         open=False,
         configure=configure,
     )

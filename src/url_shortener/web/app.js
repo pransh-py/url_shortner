@@ -15,6 +15,7 @@ let authRequests = new AbortController();
 let listRequest = 0;
 let nextCursor = null;
 let detail = null;
+let statsRequest = null;
 let changing = false;
 let createDraft = null;
 
@@ -34,7 +35,8 @@ async function api(path, options = {}) {
     const response = await fetch(path, {
       cache: "no-store", credentials: "same-origin", mode: "same-origin", redirect: "error",
       ...options,
-      signal: AbortSignal.any([authRequests.signal, AbortSignal.timeout(8000)]),
+      signal: AbortSignal.any([authRequests.signal, AbortSignal.timeout(8000),
+        ...(options.signal ? [options.signal] : [])]),
     });
     const data = response.headers.get("content-type")?.includes("json") ? await response.json() : null;
     if (epoch !== authEpoch) throw new DOMException("Session changed", "AbortError");
@@ -98,6 +100,15 @@ function clearResult() {
 }
 
 function clearDetail() {
+  statsRequest?.abort();
+  statsRequest = null;
+  el("stats-result").hidden = true;
+  el("stats-days").replaceChildren();
+  el("stats-total").textContent = "";
+  el("stats-freshness").textContent = "";
+  el("stats-status").textContent = "";
+  showError("stats-error");
+  el("stats-retry").hidden = true;
   detail = null;
   el("detail-content").hidden = true;
   el("detail-state").hidden = true;
@@ -332,6 +343,51 @@ function renderDetail(link, etag) {
   el("blocked-note").hidden = link.state !== "blocked";
   el("toggle-link").textContent = link.state === "active" ? "Disable link" : "Reactivate link";
   updateLifecycleControls();
+  void loadStats();
+}
+
+async function loadStats() {
+  statsRequest?.abort();
+  const controller = new AbortController();
+  statsRequest = controller;
+  const id = detail?.link.id;
+  if (!id) return;
+  el("stats-result").hidden = true;
+  el("stats-days").replaceChildren();
+  el("stats-status").textContent = "Loading recorded redirects…";
+  showError("stats-error");
+  el("stats-retry").hidden = true;
+  const end = new Date();
+  end.setUTCHours(0, 0, 0, 0);
+  end.setUTCDate(end.getUTCDate() + 1);
+  const start = new Date(end);
+  start.setUTCDate(start.getUTCDate() - Number(el("stats-range").value));
+  const query = new URLSearchParams({ from: start.toISOString().slice(0, 10), to: end.toISOString().slice(0, 10) });
+  try {
+    const { data } = await api(`${LIST}/${id}/stats?${query}`, { signal: controller.signal });
+    if (controller.signal.aborted || detail?.link.id !== id) return;
+    let total = 0;
+    for (const day of data.daily) {
+      const row = document.createElement("tr");
+      const label = document.createElement("th");
+      label.scope = "row";
+      label.textContent = day.day;
+      const count = document.createElement("td");
+      count.textContent = String(day.count);
+      row.append(label, count);
+      el("stats-days").append(row);
+      total += day.count;
+    }
+    el("stats-total").textContent = `${total.toLocaleString()} recorded redirects in this range`;
+    el("stats-freshness").textContent = `Response at ${data.as_of} (UTC). Latest recorded occurrence in this range: ${data.updated_through ?? "none"}. This is not a completeness watermark.`;
+    el("stats-result").hidden = false;
+    el("stats-status").textContent = total ? "Statistics loaded." : "No recorded redirects in this range yet.";
+  } catch (error) {
+    if (controller.signal.aborted || detail?.link.id !== id || handleAuthFailure(error)) return;
+    el("stats-status").textContent = "";
+    showError("stats-error", error.status === 404 ? "Statistics for this link are unavailable." : "Statistics are temporarily unavailable. Your link settings still work.");
+    el("stats-retry").hidden = error.status === 404;
+  }
 }
 
 async function loadDetail() {
@@ -577,3 +633,6 @@ window.addEventListener("pageshow", event => {
   if (event.persisted) void boot();
 });
 void boot();
+
+el("stats-range").addEventListener("change", loadStats);
+el("stats-retry").addEventListener("click", loadStats);

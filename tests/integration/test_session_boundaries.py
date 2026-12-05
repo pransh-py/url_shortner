@@ -233,3 +233,21 @@ def test_duplicate_session_cookies_and_fixture_headers_do_not_grant_authority(se
         assert session["user"] is not None
 
     lab.run(scenario)
+
+
+def test_lowered_callback_budget_preserves_cookie_cleanup(session_lab):
+    from url_shortener.identity.tokens import OAUTH_COOKIE
+
+    async def scenario(apps, browser):
+        started = await browser.get("/api/v1/auth/github/start")
+        target = session_lab.provider.authorize(started.headers["location"])
+        session_lab.provider.mode = "hang"
+        result = await asyncio.wait_for(browser.get(target), timeout=0.9)
+        assert result.status_code == 503
+        assert result.json()["code"] == "dependency_unavailable"
+        assert result.headers["referrer-policy"] == "no-referrer"
+        assert "Max-Age=0" in result.headers["set-cookie"]
+        assert OAUTH_COOKIE not in browser.cookies
+        assert apps.management.state.github_provider.active == 0
+
+    session_lab.run(scenario, callback_deadline=1)

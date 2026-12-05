@@ -1,17 +1,16 @@
 """Readiness validates the service's own database scope, never Redis."""
 
-import asyncio
-
 import psycopg
 from fastapi.responses import JSONResponse
 
 from url_shortener.api.problems import response, unavailable
+from url_shortener.storage.db import db_deadline
 from url_shortener.storage.permissions import RuntimeRoleError, Service, validate_runtime_role
 
 
-async def database_readiness(pool, *, service: Service, metrics) -> JSONResponse:
+async def database_readiness(pool, *, service: Service, metrics, deadline: float) -> JSONResponse:
     try:
-        async with asyncio.timeout(0.8):
+        async with db_deadline(deadline):
             async with pool.connection() as connection:
                 await validate_runtime_role(connection, service=service)
                 if service == "redirect":

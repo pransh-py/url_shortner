@@ -29,7 +29,9 @@ def test_redirect_uses_its_secret_directory_and_skips_management_files(isolated_
         "UNKNOWN_TEST_FIELD=must-not-load\n"
     )
 
-    settings = RedirectSettings()
+    settings = RedirectSettings(
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+    )
 
     assert settings.pg_password.get_secret_value() == "redirect-test-only"
     assert settings.pg_port == 15432
@@ -41,7 +43,9 @@ def test_redirect_environment_overrides_its_secret_file(isolated_settings, monke
     monkeypatch.setenv("URLSHORT_REDIRECT_PG_PASSWORD", "environment-test-only")
     monkeypatch.setenv("URLSHORT_REDIRECT_PG_PORT", "25432")
 
-    settings = RedirectSettings()
+    settings = RedirectSettings(
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+    )
 
     assert settings.pg_password.get_secret_value() == "environment-test-only"
     assert settings.pg_port == 25432
@@ -52,7 +56,9 @@ def test_management_credentials_cannot_supply_the_redirect_password(isolated_set
     monkeypatch.setenv("URLSHORT_PG_PASSWORD", "management-environment-test-only")
 
     with pytest.raises(ValidationError) as caught:
-        RedirectSettings()
+        RedirectSettings(
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        )
 
     errors = caught.value.errors(include_input=False)
     assert any(error["loc"] == ("pg_password",) and error["type"] == "missing" for error in errors)

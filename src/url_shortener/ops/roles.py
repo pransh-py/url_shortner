@@ -75,10 +75,13 @@ def bootstrap_roles(
     *,
     management_user="urlshort_management_dev",
     redirect_user="urlshort_redirect_dev",
+    worker_user="urlshort_worker_dev",
     management_password=None,
     redirect_password=None,
+    worker_password=None,
     management_limit=20,
     redirect_limit=50,
+    worker_limit=5,
     migration_reserve=2,
     operator_reserve=5,
 ) -> list[str]:
@@ -91,6 +94,7 @@ def bootstrap_roles(
     entries = (
         ("urlshort_management", management_user, management_password, management_limit),
         ("urlshort_redirect", redirect_user, redirect_password, redirect_limit),
+        ("urlshort_worker", worker_user, worker_password, worker_limit),
     )
     if any(
         not re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", user) or not user.startswith(group + "_")
@@ -99,7 +103,13 @@ def bootstrap_roles(
         raise RoleBootstrapError("Use dedicated service login names")
     if any(
         type(limit) is not int or limit < 1
-        for limit in (management_limit, redirect_limit, migration_reserve, operator_reserve)
+        for limit in (
+            management_limit,
+            redirect_limit,
+            worker_limit,
+            migration_reserve,
+            operator_reserve,
+        )
     ):
         raise RoleBootstrapError("Connection limits and reserves must be positive integers")
     created = []
@@ -120,7 +130,9 @@ def bootstrap_roles(
             "current_setting('reserved_connections')::int, "
             "current_setting('superuser_reserved_connections')::int"
         ).fetchone()
-        required = management_limit + redirect_limit + migration_reserve + operator_reserve
+        required = (
+            management_limit + redirect_limit + worker_limit + migration_reserve + operator_reserve
+        )
         if required > maximum - reserved - super_reserved:
             raise RoleBootstrapError("Runtime connection limits exceed the database budget")
         # Validate every existing role before changing any of them.
@@ -174,27 +186,49 @@ def bootstrap_roles(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--profile", choices=("local", "production"), default="local")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=15432)
     parser.add_argument("--admin-user", default="postgres")
-    parser.add_argument(
-        "--admin-password-file", type=Path, default=Path(".local/secrets/pg_superuser_password")
-    )
-    for service in ("management", "redirect"):
+    parser.add_argument("--admin-password-file", type=Path, default=None)
+    for service in ("management", "redirect", "worker"):
         parser.add_argument(f"--{service}-user", default=f"urlshort_{service}_dev")
         parser.add_argument(
             f"--{service}-password-file",
             type=Path,
-            default=Path(f".local/secrets/{service}/URLSHORT_{service.upper()}_PG_PASSWORD"),
+            default=None,
         )
     parser.add_argument("--management-limit", type=int, default=20)
     parser.add_argument("--redirect-limit", type=int, default=50)
+    parser.add_argument("--worker-limit", type=int, default=5)
     arguments = parser.parse_args()
     try:
-        if arguments.host != "localhost" and not ipaddress.ip_address(arguments.host).is_loopback:
-            raise RoleBootstrapError("This operator profile accepts loopback database hosts only")
+        if arguments.profile == "production":
+            if arguments.host != "postgres" or arguments.port != 5432:
+                raise RoleBootstrapError("Production bootstrap requires postgres:5432")
+            if arguments.admin_password_file is None or any(
+                getattr(arguments, f"{service}_password_file") is None
+                or getattr(arguments, f"{service}_user").endswith("_dev")
+                for service in ("management", "redirect", "worker")
+            ):
+                raise RoleBootstrapError("Production requires password paths and service logins")
+        else:
+            if (
+                arguments.host != "localhost"
+                and not ipaddress.ip_address(arguments.host).is_loopback
+            ):
+                raise RoleBootstrapError("Local bootstrap accepts loopback hosts only")
+            if arguments.admin_password_file is None:
+                arguments.admin_password_file = Path(".local/secrets/pg_superuser_password")
+            for service in ("management", "redirect", "worker"):
+                if getattr(arguments, f"{service}_password_file") is None:
+                    setattr(
+                        arguments,
+                        f"{service}_password_file",
+                        Path(f".local/secrets/{service}/URLSHORT_{service.upper()}_PG_PASSWORD"),
+                    )
         passwords = {}
-        for service in ("management", "redirect"):
+        for service in ("management", "redirect", "worker"):
             path = getattr(arguments, f"{service}_password_file")
             passwords[service] = path.read_text().strip() if path.exists() else None
         with psycopg.connect(
@@ -211,10 +245,13 @@ def main() -> int:
                 connection,
                 management_user=arguments.management_user,
                 redirect_user=arguments.redirect_user,
+                worker_user=arguments.worker_user,
                 management_password=passwords["management"],
                 redirect_password=passwords["redirect"],
+                worker_password=passwords["worker"],
                 management_limit=arguments.management_limit,
                 redirect_limit=arguments.redirect_limit,
+                worker_limit=arguments.worker_limit,
             )
         print(f"OK runtime roles; {len(created)} created; existing passwords unchanged")
         return 0

@@ -8,7 +8,6 @@ import httpx
 import pytest
 from fastapi import FastAPI, Request
 
-from url_shortener.api import middleware
 from url_shortener.api.middleware import SurfaceMiddleware
 from url_shortener.config import Settings
 from url_shortener.redirector.settings import RedirectSettings
@@ -41,7 +40,16 @@ def make_app(settings, **options):
 @pytest.mark.parametrize("surface", ["redirect", "management"])
 def test_service_accepts_its_host_and_rejects_the_other_before_dispatch(surface):
     kind = RedirectSettings if surface == "redirect" else Settings
-    settings = kind(_env_file=None, _secrets_dir=(), pg_password="synthetic-test-only")
+    settings = kind(
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
+        **(
+            {"ip_hash_key": "synthetic-private-test-ip-key-000000000000"}
+            if kind is RedirectSettings
+            else {}
+        ),
+    )
     app, calls = make_app(settings, surface=surface)
     origin = "http://s.localhost:8000" if surface == "redirect" else "http://app.localhost:8000"
     other = "app.localhost:8000" if surface == "redirect" else "s.localhost:8000"
@@ -84,7 +92,16 @@ def test_unknown_surface_fails_before_reading_settings_or_starting_work():
 @pytest.mark.parametrize("surface", [None, "redirect"])
 def test_redirect_readiness_is_only_routed_in_explicit_service_mode(surface):
     kind = Settings if surface is None else RedirectSettings
-    settings = kind(_env_file=None, _secrets_dir=(), pg_password="synthetic-test-only")
+    settings = kind(
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
+        **(
+            {"ip_hash_key": "synthetic-private-test-ip-key-000000000000"}
+            if kind is RedirectSettings
+            else {}
+        ),
+    )
     app, calls = make_app(settings, **({} if surface is None else {"surface": surface}))
 
     async def scenario():
@@ -105,9 +122,15 @@ def test_redirect_readiness_is_only_routed_in_explicit_service_mode(surface):
 
 
 def test_redirect_readiness_respects_capacity_while_liveness_remains_available(monkeypatch):
-    settings = RedirectSettings(_env_file=None, _secrets_dir=(), pg_password="synthetic-test-only")
+    settings = RedirectSettings(
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
+    )
     app, calls = make_app(settings, surface="redirect")
-    monkeypatch.setattr(middleware, "REDIRECT_ADMISSION", 0)
+    app.middleware_stack = app.build_middleware_stack()
+    app.state.admission["redirect"] = settings.admission_limit
 
     async def scenario():
         async with httpx.AsyncClient(
@@ -118,6 +141,7 @@ def test_redirect_readiness_respects_capacity_while_liveness_remains_available(m
         assert ready.status_code == 503
         assert live.status_code == 200
         assert calls == ["/livez"]
-        assert app.state.admission["redirect"] == 0
+        assert app.state.admission["redirect"] == settings.admission_limit
+        app.state.admission["redirect"] = 0
 
     asyncio.run(scenario())

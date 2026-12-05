@@ -70,6 +70,7 @@ def test_accepted_origins_route_standard_client_host_headers(app_origin, short_o
 
     async def scenario():
         settings = ManagementSettings(
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
             _env_file=None,
             _secrets_dir=(),
             pg_password="synthetic",

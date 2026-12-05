@@ -142,6 +142,29 @@
             </div>
           </div>
         </section>
+        <section class="panel stats-panel" aria-labelledby="stats-heading">
+          <h2 id="stats-heading">Recorded redirects</h2>
+          <p class="hint">Recorded redirects — may lag, may omit dropped events, includes bots.</p>
+          <label for="stats-range">UTC date range</label>
+          <select id="stats-range">
+            <option value="7">Last 7 days</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+          </select>
+          <p id="stats-status" class="status" role="status" aria-live="polite"></p>
+          <p id="stats-error" class="field-error" role="alert" hidden></p>
+          <button id="stats-retry" class="button secondary" type="button" hidden>Retry statistics</button>
+          <div id="stats-result" hidden>
+            <p id="stats-total"></p>
+            <p id="stats-freshness" class="hint"></p>
+            <div class="stats-table-wrap">
+              <table><caption>Daily recorded redirects (UTC)</caption>
+                <thead><tr><th scope="col">Day (UTC)</th><th scope="col">Recorded redirects</th></tr></thead>
+                <tbody id="stats-days"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
     <dialog id="delete-dialog" aria-labelledby="delete-heading">

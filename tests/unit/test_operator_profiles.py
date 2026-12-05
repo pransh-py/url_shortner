@@ -7,6 +7,9 @@ from url_shortener.ops.local import child_environment
 def test_doctor_loads_each_runtime_profile_without_operator_settings(monkeypatch, tmp_path, capsys):
     monkeypatch.chdir(tmp_path)
     for service in ("management", "redirect"):
+        monkeypatch.setenv(
+            f"URLSHORT_{service.upper()}_IP_HASH_KEY", "synthetic-private-test-ip-key-000000000000"
+        )
         monkeypatch.setenv(f"URLSHORT_{service.upper()}_PG_PASSWORD", "synthetic-password")
         assert doctor.main(["--service", service, "--config-only"]) == 0
     assert "synthetic-password" not in capsys.readouterr().out

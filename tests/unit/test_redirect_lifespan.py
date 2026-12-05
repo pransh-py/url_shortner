@@ -23,7 +23,7 @@ def resources(monkeypatch):
             if self.fail_open:
                 raise RuntimeError("synthetic startup failure")
 
-        async def close(self):
+        async def close(self, *, timeout=5):
             events.append("pool closed")
 
     class Client:
@@ -31,11 +31,15 @@ def resources(monkeypatch):
             events.append("redis closed")
 
     pool, client = Pool(), Client()
+    pool.get_stats = lambda: {}
     monkeypatch.setattr(redirect_app, "create_pool", lambda *args, **kwargs: pool)
     monkeypatch.setattr(redirect_app, "create_redis", lambda *args, **kwargs: client)
     app = FastAPI()
     app.state.settings = RedirectSettings(
-        _env_file=None, _secrets_dir=(), pg_password="synthetic-test-only"
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
     )
     app.state.metrics = Counter()
     return SimpleNamespace(app=app, pool=pool, client=client, events=events)
@@ -61,7 +65,12 @@ def test_shutdown_cancels_pending_lookup_before_closing_connections(resources):
 
         assert task.cancelled()
         assert resolver.flights == {}
-        assert resources.events == ["lookup released", "redis closed", "pool closed"]
+        assert resources.events == [
+            "lookup released",
+            "redis closed",
+            "redis closed",
+            "pool closed",
+        ]
 
     asyncio.run(scenario())
 
@@ -83,5 +92,26 @@ def test_partial_startup_failure_releases_acquired_resources(resources, monkeypa
                 raise AssertionError("Startup must fail before serving requests")
 
     asyncio.run(scenario())
-    expected = ["pool closed"] if failure == "pool" else ["redis closed", "pool closed"]
+    expected = (
+        ["pool closed"] if failure == "pool" else ["redis closed", "redis closed", "pool closed"]
+    )
     assert resources.events == expected
+
+
+def test_production_queue_url_enables_the_publisher_without_an_emulator(resources, monkeypatch):
+    from botocore.utils import InstanceMetadataFetcher
+
+    from tests.unit.test_production_settings import production
+
+    def no_fetch(*args, **kwargs):
+        pytest.fail("Starting redirect must not fetch metadata credentials")
+
+    monkeypatch.setattr(InstanceMetadataFetcher, "retrieve_iam_role_credentials", no_fetch)
+    resources.app.state.settings = production("redirect")
+
+    async def scenario():
+        async with redirect_app.lifespan(resources.app):
+            assert resources.app.state.publisher is not None
+            assert resources.app.state.metrics["analytics_disabled"] == 0
+
+    asyncio.run(scenario())

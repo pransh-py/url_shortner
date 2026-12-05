@@ -66,9 +66,16 @@ def _check_redis(settings: Settings | RedirectSettings, name: str) -> str:
     port = settings.redis_cache_port if cache else settings.redis_limits_port
     expected_memory = 134217728 if cache else 33554432
     policy = "allkeys-lru" if cache else "noeviction"
+    kind = "cache" if cache else "limits"
+    username = getattr(settings, f"redis_{kind}_username", None)
+    password = getattr(settings, f"redis_{kind}_password", None)
     with redis.Redis(
         host=host,
         port=port,
+        username=username.get_secret_value() if username is not None else None,
+        password=password.get_secret_value() if password is not None else None,
+        lib_name=None,
+        lib_version=None,
         decode_responses=True,
         socket_connect_timeout=1,
         socket_timeout=1,
@@ -77,6 +84,8 @@ def _check_redis(settings: Settings | RedirectSettings, name: str) -> str:
     ) as client:
         if not client.ping():
             raise ValueError("ping-failed")
+        if settings.environment == "production":
+            return "PONG; authenticated scoped account; memory policy requires an operator check"
         config = client.config_get("maxmemory", "maxmemory-policy", "appendonly", "save")
     if config != {
         "maxmemory": str(expected_memory),
@@ -101,10 +110,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config-only", action="store_true", help="Validate settings only")
     parser.add_argument(
-        "--service", choices=("operator", "management", "redirect"), default="operator"
+        "--service", choices=("operator", "management", "redirect", "worker"), default="operator"
     )
     parser.add_argument("--probe", choices=PROBES, help=argparse.SUPPRESS)
     arguments = parser.parse_args(argv)
+    if arguments.service == "worker":
+        from url_shortener.worker.health import main as worker_health
+        from url_shortener.worker.settings import WorkerSettings
+
+        if not arguments.config_only:
+            return worker_health()
+        try:
+            WorkerSettings()
+            print("OK worker configuration; passwords hidden")
+            return 0
+        except Exception as error:
+            print(f"FAIL worker configuration: {type(error).__name__}")
+            return 1
     try:
         settings = {
             "operator": load_settings,
@@ -125,12 +147,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(json.dumps(result))
         return 0 if result["ok"] else 1
 
-    print("OK configuration: local settings loaded; passwords hidden")
+    print(f"OK configuration: {settings.environment} settings loaded; passwords hidden")
     if arguments.config_only:
         return 0
 
     failed = False
-    probes = PROBES[:2] if arguments.service == "redirect" else PROBES
+    probes = PROBES
     for name in probes:
         try:
             # A child process also bounds a stalled driver/retry: no lingering threads.

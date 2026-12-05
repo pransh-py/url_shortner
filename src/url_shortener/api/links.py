@@ -13,15 +13,34 @@ from url_shortener.api.json_body import parse_json, read_json_body, read_json_by
 from url_shortener.api.lifecycle import if_match, metadata_response, mutate_link, resource_id
 from url_shortener.api.link_metadata import link_metadata
 from url_shortener.api.link_pagination import encode_cursor, list_options
+from url_shortener.api.openapi_security import (
+    OWNED_READ_DESCRIPTION,
+    OWNED_READ_RESPONSES,
+    OWNED_WRITE_DESCRIPTION,
+    OWNED_WRITE_RESPONSES,
+    READ_DESCRIPTION,
+    READ_RESPONSES,
+    SESSION_READ,
+    SESSION_WRITE,
+    WRITE_DESCRIPTION,
+    WRITE_RESPONSES,
+)
 from url_shortener.api.problems import Problem, not_found, validation_problem
 from url_shortener.domain.errors import ValidationFailed
 from url_shortener.domain.lifecycle import MissingVersion, parse_patch_body, require_version_header
+from url_shortener.observability import audit
 from url_shortener.storage.links import load_owned_link, load_owned_link_page
 
-router = APIRouter(prefix="/api/v1/links")
+router = APIRouter(prefix="/api/v1/links", tags=["links"])
 
 
-@router.post("")
+@router.post(
+    "",
+    summary="Create a link",
+    description=WRITE_DESCRIPTION,
+    responses=WRITE_RESPONSES,
+    openapi_extra={"security": SESSION_WRITE},
+)
 async def post_link(request: Request):
     actor = await authenticate(request)
     raw = await read_json_bytes(request)
@@ -36,6 +55,8 @@ async def post_link(request: Request):
         ) from None
     body = parse_json(raw)
     result = await create_link(request, actor, body, key)
+    if result.status == 201 and not result.replayed:
+        audit(actor, "create", code=result.body["code"], version=result.body["version"])
     headers = {"Cache-Control": "no-store"}
     if result.replayed:
         headers["Idempotent-Replayed"] = "true"
@@ -46,7 +67,13 @@ async def post_link(request: Request):
     return JSONResponse(result.body, status_code=result.status, headers=headers, media_type=media)
 
 
-@router.get("")
+@router.get(
+    "",
+    summary="List your links",
+    description=READ_DESCRIPTION,
+    responses=READ_RESPONSES,
+    openapi_extra={"security": SESSION_READ},
+)
 async def get_link_page(request: Request):
     limit, state, after = list_options(request.query_params)
     async with asyncio.timeout_at(request.state.deadline):
@@ -68,7 +95,13 @@ async def get_link_page(request: Request):
     )
 
 
-@router.get("/{id}")
+@router.get(
+    "/{id}",
+    summary="Read your link",
+    description=OWNED_READ_DESCRIPTION,
+    responses=OWNED_READ_RESPONSES,
+    openapi_extra={"security": SESSION_READ},
+)
 async def get_link(id: str, request: Request):
     actor = await authenticate(request)
     link_id = resource_id(id)
@@ -79,7 +112,13 @@ async def get_link(id: str, request: Request):
     return metadata_response(request, link)
 
 
-@router.patch("/{id}")
+@router.patch(
+    "/{id}",
+    summary="Update your link",
+    description=OWNED_WRITE_DESCRIPTION,
+    responses=OWNED_WRITE_RESPONSES,
+    openapi_extra={"security": SESSION_WRITE},
+)
 async def patch_link(id: str, request: Request):
     actor = await authenticate(request)
     try:
@@ -93,7 +132,13 @@ async def patch_link(id: str, request: Request):
     return metadata_response(request, link)
 
 
-@router.delete("/{id}")
+@router.delete(
+    "/{id}",
+    summary="Delete your link",
+    description=OWNED_WRITE_DESCRIPTION,
+    responses=OWNED_WRITE_RESPONSES,
+    openapi_extra={"security": SESSION_WRITE},
+)
 async def delete_link(id: str, request: Request):
     actor = await authenticate(request)
     await mutate_link(request, actor, resource_id(id), action="delete")

@@ -37,7 +37,7 @@ import secrets
 directory = Path('.local/secrets')
 directory.mkdir(parents=True, exist_ok=True)
 directory.chmod(0o700)
-for service in ('management', 'redirect'):
+for service in ('management', 'redirect', 'worker'):
     child = directory / service
     child.mkdir(exist_ok=True)
     child.chmod(0o700)
@@ -46,6 +46,9 @@ for name in (
     'management/URLSHORT_MANAGEMENT_PG_PASSWORD',
     'management/URLSHORT_MANAGEMENT_LOCAL_FIXTURE_KEY',
     'redirect/URLSHORT_REDIRECT_PG_PASSWORD',
+    'worker/URLSHORT_WORKER_PG_PASSWORD',
+    'management/URLSHORT_MANAGEMENT_IP_HASH_KEY',
+    'redirect/URLSHORT_REDIRECT_IP_HASH_KEY',
 ):
     target = directory / name
     try:
@@ -56,7 +59,7 @@ for name in (
         continue
     with os.fdopen(fd, 'w') as stream:
         stream.write(secrets.token_hex(24) + '\n')
-for name in ('.env', '.env.management', '.env.redirect'):
+for name in ('.env', '.env.management', '.env.redirect', '.env.worker'):
     try:
         fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
@@ -73,4 +76,5 @@ export UV_CACHE_DIR="$project_root/.local/cache/uv"
 .venv/bin/python -m url_shortener.doctor --config-only
 .venv/bin/python -m url_shortener.doctor --service management --config-only
 .venv/bin/python -m url_shortener.doctor --service redirect --config-only
-printf '%s\n' 'Ready. Start the three local services with: docker compose up -d --wait'
+.venv/bin/python -m url_shortener.doctor --service worker --config-only
+printf '%s\n' 'Ready. Start local PostgreSQL, Redis and queue services: docker compose up -d --wait'

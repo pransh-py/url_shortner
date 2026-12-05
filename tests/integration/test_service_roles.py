@@ -56,6 +56,7 @@ def bootstrap(service, connection, **changes):
         connection,
         management_user=service.management_user,
         redirect_user=service.redirect_user,
+        worker_user=service.worker_user,
         **changes,
     )
 
@@ -189,7 +190,12 @@ def test_owner_credentials_are_rejected_before_a_connection_can_be_borrowed(app_
     apply_migrations(observer)
 
     async def scenario():
-        settings = ManagementSettings(_env_file=None, _secrets_dir=(), **base.model_dump())
+        settings = ManagementSettings(
+            _env_file=None,
+            _secrets_dir=(),
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
+            **base.model_dump(),
+        )
         metrics = Counter()
         pool = create_pool(settings, service="management", metrics=metrics, max_size=1)
         try:
@@ -240,6 +246,7 @@ def test_rejected_pool_recovers_on_demand_after_reconnect_timeout(app_db, postgr
 
     async def scenario():
         settings = ManagementSettings(
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
             _env_file=None,
             _secrets_dir=(),
             **(
@@ -350,6 +357,7 @@ def test_column_only_excess_grants_are_rejected(
                 await validate_runtime_role(connection, service=service_name)
         if (service_name, table, column) == ("redirect", "links.links", "owner_id"):
             settings = RedirectSettings(
+                ip_hash_key="synthetic-private-test-ip-key-000000000000",
                 _env_file=None,
                 _secrets_dir=(),
                 pg_host=base.pg_host,

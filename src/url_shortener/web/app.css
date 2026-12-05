@@ -156,3 +156,12 @@ dialog p { margin-block: 12px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.stats-panel { grid-column: 1 / -1; min-width: 0; }
+.stats-table-wrap { overflow-x: auto; }
+.stats-panel table { width: 100%; border-collapse: collapse; text-align: left; }
+.stats-panel caption { text-align: left; padding-block: 1rem; font-weight: 600; }
+.stats-panel th, .stats-panel td { padding: .65rem; border-bottom: 1px solid #dce1e9; }
+#stats-freshness { overflow-wrap: anywhere; }
+
+.stats-panel tbody th { white-space: nowrap; font-variant-numeric: tabular-nums; }

@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import httpx
 import pytest
@@ -64,10 +66,16 @@ def test_factories_are_host_isolated_and_redirects_preserve_get_head_behavior():
     from url_shortener.redirector.app import create_redirect_app
 
     management_settings = ManagementSettings(
-        _env_file=None, _secrets_dir=(), pg_password="synthetic-test-only"
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
     )
     redirect_settings = RedirectSettings(
-        _env_file=None, _secrets_dir=(), pg_password="synthetic-test-only"
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
     )
     management = create_management_app(management_settings)
     redirect = create_redirect_app(redirect_settings)
@@ -76,7 +84,7 @@ def test_factories_are_host_isolated_and_redirects_preserve_get_head_behavior():
     class Resolver:
         async def resolve(self, code):
             calls.append(code)
-            return "https://example.com/docs"
+            return SimpleNamespace(target_url="https://example.com/docs", link_id=uuid4())
 
     redirect.state.resolver = Resolver()
 
@@ -115,7 +123,12 @@ def test_factories_reject_settings_for_the_other_role():
     from url_shortener.redirector.app import create_redirect_app
 
     operator = Settings(_env_file=None, _secrets_dir=(), pg_password="synthetic-test-only")
-    manager = ManagementSettings(_env_file=None, _secrets_dir=(), pg_password="synthetic-test-only")
+    manager = ManagementSettings(
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        _env_file=None,
+        _secrets_dir=(),
+        pg_password="synthetic-test-only",
+    )
     with pytest.raises(TypeError):
         create_management_app(operator)
     with pytest.raises(TypeError):

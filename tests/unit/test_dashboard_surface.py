@@ -10,7 +10,12 @@ from url_shortener.config import ManagementSettings
 
 def test_web_shell_headers_and_host_boundary():
     async def scenario():
-        settings = ManagementSettings(_env_file=None, _secrets_dir=(), pg_password="synthetic")
+        settings = ManagementSettings(
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
+            _env_file=None,
+            _secrets_dir=(),
+            pg_password="synthetic",
+        )
         app = create_management_app(settings)
         detail = "/links/7ac484b4-d163-4ccb-8f5d-77351cb3231e"
         files = {

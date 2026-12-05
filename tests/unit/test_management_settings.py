@@ -27,7 +27,9 @@ def test_management_reads_only_its_own_dotenv_and_secret_files(configuration):
     directory.parents[2].joinpath(".env.management").write_text(
         "URLSHORT_MANAGEMENT_PG_PORT=25432\n"
     )
-    settings = ManagementSettings()
+    settings = ManagementSettings(
+        ip_hash_key="synthetic-private-test-ip-key-000000000000",
+    )
     assert settings.pg_password.get_secret_value() == "runtime-test-only"
     assert settings.pg_user == "urlshort_management_dev"
     assert settings.pg_port == 25432
@@ -40,5 +42,7 @@ def test_operator_password_does_not_satisfy_management_runtime(configuration, mo
     monkeypatch.setenv("URLSHORT_PG_PASSWORD", "owner-test-only")
     configuration.parent.joinpath("URLSHORT_PG_PASSWORD").write_text("owner-file-test-only")
     with pytest.raises(ValidationError) as error:
-        ManagementSettings()
+        ManagementSettings(
+            ip_hash_key="synthetic-private-test-ip-key-000000000000",
+        )
     assert any(item["loc"] == ("pg_password",) for item in error.value.errors(include_input=False))
