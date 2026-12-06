@@ -1,0 +1,12 @@
+# Optional existing GitHub sign-in for owner/admin management. Public creation works without this.
+services:
+  management:
+    environment:
+      URLSHORT_MANAGEMENT_GITHUB_CLIENT_ID: ${URLSHORT_GITHUB_CLIENT_ID:?}
+      URLSHORT_MANAGEMENT_GITHUB_ALLOWED_IDS: ${URLSHORT_GITHUB_ALLOWED_IDS:?}
+      URLSHORT_MANAGEMENT_GITHUB_ADMIN_IDS: ${URLSHORT_GITHUB_ADMIN_IDS:-[]}
+    secrets:
+      - {source: management-oauth, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_GITHUB_CLIENT_SECRET}
+
+secrets:
+  management-oauth: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_GITHUB_CLIENT_SECRET'}

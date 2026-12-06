@@ -16,6 +16,8 @@ WRITE = [{"sessionCookie": [], "csrfHeader": []}]
 OPTIONAL = [{}, {"sessionCookie": []}]
 LOGOUT = [{}, {"sessionCookie": [], "csrfHeader": []}]
 POLICY = {
+    ("get", "/api/v1/public/config"): None,
+    ("post", "/api/v1/public/links"): None,
     ("get", "/api/v1/session"): OPTIONAL,
     ("get", "/api/v1/auth/github/start"): None,
     ("get", "/api/v1/auth/github/callback"): None,

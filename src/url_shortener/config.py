@@ -30,6 +30,10 @@ class Settings(ProfileSettings, BaseSettings):
     local_fixture_key: SecretStr | None = Field(default=None, repr=False)
     daily_creation_limit: int = Field(default=1000, ge=1, le=2147483647)
     creation_rate_per_minute: int = Field(default=60, ge=1, le=2147483647)
+    public_creation_enabled: bool = False
+    public_creation_ip_rate_per_minute: int = Field(default=10, ge=1, le=2147483647)
+    public_creation_rate_per_minute: int = Field(default=60, ge=1, le=2147483647)
+    public_daily_creation_limit: int = Field(default=1000, ge=1, le=2147483647)
     github_client_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,100}$")
     github_client_secret: SecretStr | None = Field(default=None, min_length=1, repr=False)
     github_allowed_ids: frozenset[GitHubId] = frozenset()
@@ -118,9 +122,9 @@ class ManagementSettings(RuntimeSettings, Settings):
     @model_validator(mode="after")
     def production_login(self):
         if self.environment == "production" and (
-            self.github_client_id is None
+            (self.github_client_id is None and not self.public_creation_enabled)
             or self.local_fixture_auth
             or self.local_fixture_key is not None
         ):
-            raise ValueError("Production requires GitHub login and no fixtures")
+            raise ValueError("Production requires public creation or GitHub login, and no fixtures")
         return self

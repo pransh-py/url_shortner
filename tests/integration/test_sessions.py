@@ -105,9 +105,13 @@ def test_all_mutations_require_origin_and_session_csrf(session_lab):
 
     async def scenario(app, client):
         session = await lab.signin(client)
-        for route in app.management.routes:
-            for method in getattr(route, "methods", set()) - {"GET", "HEAD", "OPTIONS"}:
-                path = route.path.replace("{id}", str(uuid4()))
+        checked = set()
+        # FastAPI includes router wrappers; inspect the flattened operation map.
+        for template, operations in app.management.openapi()["paths"].items():
+            if template.startswith("/api/v1/public/"):
+                continue
+            for method in operations.keys() & {"post", "patch", "put", "delete"}:
+                path = template.replace("{id}", str(uuid4()))
                 no_origin = await client.request(
                     method, path, headers={"X-CSRF-Token": session["csrf_token"]}, json={}
                 )
@@ -118,6 +122,9 @@ def test_all_mutations_require_origin_and_session_csrf(session_lab):
                 )
                 assert no_csrf.status_code == 403, (method, path)
                 assert no_csrf.json()["code"] == "csrf_rejected"
+                checked.add((method, template))
+        assert ("post", "/api/v1/links") in checked
+        assert ("delete", "/api/v1/links/{id}") in checked
 
     lab.run(scenario)
 
