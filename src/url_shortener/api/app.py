@@ -14,6 +14,7 @@ from url_shortener.api.health import database_readiness
 from url_shortener.api.links import router as links_router
 from url_shortener.api.middleware import SurfaceMiddleware
 from url_shortener.api.openapi_security import API_DESCRIPTION, install_openapi_security
+from url_shortener.api.public_links import router as public_links_router
 from url_shortener.api.stats import router as stats_router
 from url_shortener.api.web import router as web_router
 from url_shortener.config import ManagementSettings
@@ -85,6 +86,7 @@ def create_management_app(
     install_error_handlers(app)
 
     app.include_router(auth_router)
+    app.include_router(public_links_router)
     app.include_router(links_router)
     app.include_router(stats_router)
     app.include_router(admin_router)

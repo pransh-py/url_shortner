@@ -10,6 +10,7 @@ const timeZone = dateFormat.resolvedOptions().timeZone;
 const lifecycleButtons = ["save-expiry", "clear-expiry", "toggle-link", "delete-link"];
 
 let session = null;
+let features = { public_creation_enabled: false, github_sign_in_enabled: false };
 let authEpoch = 0;
 let authRequests = new AbortController();
 let listRequest = 0;
@@ -130,6 +131,7 @@ function clearPrivateState() {
   nextCursor = null;
   listRequest += 1;
   el("account").hidden = true;
+  el("public-sign-in").hidden = true;
   el("account-name").textContent = "";
   el("sign-out").disabled = false;
   el("dashboard-view").hidden = true;
@@ -166,9 +168,19 @@ function showSignIn(message = "", focus = false) {
   clearPrivateState();
   if (message) takeReturnPath();
   el("session-status").hidden = true;
-  el("sign-in-view").hidden = false;
+  const publicHome = features.public_creation_enabled && location.pathname === "/";
+  el("sign-in-view").hidden = publicHome;
+  el("sign-in").hidden = !features.github_sign_in_enabled;
+  el("public-sign-in").hidden = !(publicHome && features.github_sign_in_enabled);
+  el("public-home").hidden = !features.public_creation_enabled;
+  el("dashboard-view").hidden = !publicHome;
+  el("dashboard-view").classList.toggle("public-view", publicHome);
+  el("my-links-panel").hidden = true;
+  el("public-intro").hidden = !publicHome;
+  el("public-note").hidden = !publicHome;
+  el("dashboard-heading").textContent = publicHome ? "Shorten a link" : "Short links";
   showSessionError(message);
-  if (focus) el("sign-in-heading").focus();
+  if (focus) el(publicHome ? "dashboard-heading" : "sign-in-heading").focus();
 }
 
 function handleAuthFailure(error) {
@@ -463,6 +475,12 @@ async function sendCreation(draft) {
     if (signal.aborted) throw new DOMException("Session changed", "AbortError");
     if (Date.now() >= draft.started + MAX_RETRY_AGE) throw new ApiError(409, "retry_expired");
     try {
+      if (draft.public) {
+        return await api(API + "/public/links", {
+          method: "POST", body: draft.body,
+          headers: { "Content-Type": "application/json", "Idempotency-Key": draft.key },
+        });
+      }
       return await mutate(LIST, "POST", {
         body: draft.body,
         headers: { "Idempotency-Key": draft.key },
@@ -480,7 +498,7 @@ async function sendCreation(draft) {
 async function createLink(event) {
   event.preventDefault();
   const button = el("create-link");
-  if (button.disabled || !session) return;
+  if (button.disabled || (!session && !features.public_creation_enabled)) return;
   const epoch = authEpoch;
   clearResult();
   showError("create-error");
@@ -491,8 +509,8 @@ async function createLink(event) {
   const expires_at = expiry ? parseExpiry(expiry, "create-expiry", "create-expiry-error") : null;
   if (expiry && !expires_at) return;
   const body = JSON.stringify(expiry ? { url, expires_at } : { url });
-  if (createDraft?.body !== body) {
-    createDraft = { body, key: crypto.randomUUID(), started: Date.now() };
+  if (createDraft?.body !== body || createDraft.public !== !session) {
+    createDraft = { body, key: crypto.randomUUID(), started: Date.now(), public: !session };
   }
   button.disabled = true;
   el("destination").readOnly = true;
@@ -505,13 +523,15 @@ async function createLink(event) {
     el("create-result").hidden = false;
     el("create-status").textContent = "Short link created.";
     el("create-form").reset();
-    void loadLinks();
+    if (session) void loadLinks();
   } catch (error) {
     if (handleAuthFailure(error)) return;
     el("create-status").textContent = "";
     if (error.status === 422) createDraft = null;
     if (error.code === "retry_expired") {
-      showError("create-error", "Check My links for this URL before starting a new request.");
+      showError("create-error", session
+        ? "Check My links for this URL before starting a new request."
+        : "This retry has expired. Start a new submission if you still need a short link.");
     } else if (!showFields(error, {
       url: ["destination", "destination-error"],
       expires_at: ["create-expiry", "create-expiry-error"],
@@ -548,12 +568,20 @@ async function boot() {
   showSessionError();
   const epoch = authEpoch;
   try {
+    const availability = await api(API + "/public/config");
+    features = availability.data;
     const { data } = await api(API + "/session");
     if (!data.user) {
       showSignIn();
       return;
     }
     session = data;
+    el("public-sign-in").hidden = true;
+    el("dashboard-view").classList.remove("public-view");
+    el("my-links-panel").hidden = false;
+    el("public-intro").hidden = true;
+    el("public-note").hidden = true;
+    el("dashboard-heading").textContent = "Short links";
     const returnPath = takeReturnPath();
     if (location.pathname === "/" && returnPath && returnPath !== "/") {
       location.replace(returnPath);
@@ -575,13 +603,15 @@ async function boot() {
   }
 }
 
-el("sign-in").addEventListener("click", () => {
-  try {
-    sessionStorage.setItem(RETURN_KEY, DETAIL.test(location.pathname) ? location.pathname : "/");
-  } catch {
-    // Sign-in still works when the browser disables session storage.
-  }
-});
+for (const id of ["sign-in", "public-sign-in"]) {
+  el(id).addEventListener("click", () => {
+    try {
+      sessionStorage.setItem(RETURN_KEY, DETAIL.test(location.pathname) ? location.pathname : "/");
+    } catch {
+      // Sign-in still works when the browser disables session storage.
+    }
+  });
+}
 el("session-retry").addEventListener("click", boot);
 el("sign-out").addEventListener("click", signOut);
 el("create-form").addEventListener("submit", createLink);

@@ -23,6 +23,11 @@
 	}
 }
 
+{$URLSHORT_ROOT_HOST}, www.{$URLSHORT_ROOT_HOST} {
+	tls {$URLSHORT_CADDY_TLS}
+	redir https://{$URLSHORT_APP_HOST}/ 308
+}
+
 {$URLSHORT_APP_HOST} {
 	tls {$URLSHORT_CADDY_TLS}
 	@internal path /livez /readyz /metrics
@@ -78,7 +83,7 @@ https:// {
 }
 
 http:// {
-	@known host {$URLSHORT_APP_HOST} {$URLSHORT_SHORT_HOST}
+	@known host {$URLSHORT_ROOT_HOST} www.{$URLSHORT_ROOT_HOST} {$URLSHORT_APP_HOST} {$URLSHORT_SHORT_HOST}
 	redir @known https://{host}{uri} 308
 	respond "Not found" 404
 }

@@ -1,0 +1,65 @@
+{
+	admin off
+	acme_ca {$URLSHORT_ACME_CA}
+	log {
+		level WARN
+		format filter {
+			wrap json
+			fields {
+				request delete
+				error delete
+				err_trace delete
+			}
+		}
+	}
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 5s
+			read_body 5s
+			write 10s
+			idle 30s
+		}
+	}
+}
+
+{$URLSHORT_APP_HOST} {
+	tls {$URLSHORT_CADDY_TLS}
+	@internal path /livez /readyz /metrics
+	handle @internal {
+		respond "Not found" 404
+	}
+	handle {
+		header Cache-Control no-store
+		header Retry-After 3600
+		respond "Temporarily unavailable" 503
+	}
+}
+
+{$URLSHORT_SHORT_HOST} {
+	tls {$URLSHORT_CADDY_TLS}
+	@internal path /livez /readyz /metrics
+	handle @internal {
+		respond "Not found" 404
+	}
+	handle {
+		header Cache-Control no-store
+		header Retry-After 3600
+		respond "Temporarily unavailable" 503
+	}
+}
+
+{$URLSHORT_ROOT_HOST}, www.{$URLSHORT_ROOT_HOST} {
+	tls {$URLSHORT_CADDY_TLS}
+	redir https://{$URLSHORT_APP_HOST}/ 308
+}
+
+https:// {
+	respond "Not found" 404
+}
+
+http:// {
+	@known host {$URLSHORT_ROOT_HOST} www.{$URLSHORT_ROOT_HOST} {$URLSHORT_APP_HOST} {$URLSHORT_SHORT_HOST}
+	redir @known https://{host}{uri} 308
+	respond "Not found" 404
+}

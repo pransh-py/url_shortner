@@ -108,6 +108,7 @@ services:
     networks:
       edge: {ipv4_address: 10.89.1.2}
     environment:
+      URLSHORT_ROOT_HOST: ${URLSHORT_ROOT_HOST:?}
       URLSHORT_APP_HOST: ${URLSHORT_APP_HOST:?}
       URLSHORT_SHORT_HOST: ${URLSHORT_SHORT_HOST:?}
       URLSHORT_ACME_CA: ${URLSHORT_ACME_CA:?}
@@ -128,9 +129,10 @@ services:
       URLSHORT_MANAGEMENT_ENVIRONMENT: production
       URLSHORT_MANAGEMENT_APP_ORIGIN: https://${URLSHORT_APP_HOST:?}
       URLSHORT_MANAGEMENT_SHORT_ORIGIN: https://${URLSHORT_SHORT_HOST:?}
-      URLSHORT_MANAGEMENT_GITHUB_CLIENT_ID: ${URLSHORT_GITHUB_CLIENT_ID:?}
-      URLSHORT_MANAGEMENT_GITHUB_ALLOWED_IDS: ${URLSHORT_GITHUB_ALLOWED_IDS:?}
-      URLSHORT_MANAGEMENT_GITHUB_ADMIN_IDS: ${URLSHORT_GITHUB_ADMIN_IDS:-[]}
+      URLSHORT_MANAGEMENT_PUBLIC_CREATION_ENABLED: ${URLSHORT_PUBLIC_CREATION_ENABLED:-true}
+      URLSHORT_MANAGEMENT_PUBLIC_CREATION_IP_RATE_PER_MINUTE: ${URLSHORT_PUBLIC_CREATION_IP_RATE_PER_MINUTE:-10}
+      URLSHORT_MANAGEMENT_PUBLIC_CREATION_RATE_PER_MINUTE: ${URLSHORT_PUBLIC_CREATION_RATE_PER_MINUTE:-60}
+      URLSHORT_MANAGEMENT_PUBLIC_DAILY_CREATION_LIMIT: ${URLSHORT_PUBLIC_DAILY_CREATION_LIMIT:-1000}
       URLSHORT_MANAGEMENT_PG_HOST: postgres
       URLSHORT_MANAGEMENT_PG_PORT: "5432"
       URLSHORT_MANAGEMENT_PG_USER: urlshort_management_app
@@ -144,7 +146,6 @@ services:
     secrets:
       - {source: management-pg, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_PG_PASSWORD}
       - {source: management-ip, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_IP_HASH_KEY}
-      - {source: management-oauth, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_GITHUB_CLIENT_SECRET}
       - {source: management-cache, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_REDIS_CACHE_PASSWORD}
       - {source: management-limits, target: /app/.local/secrets/management/URLSHORT_MANAGEMENT_REDIS_LIMITS_PASSWORD}
     depends_on:
@@ -339,7 +340,6 @@ volumes:
 secrets:
   management-pg: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_PG_PASSWORD'}
   management-ip: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_IP_HASH_KEY'}
-  management-oauth: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_GITHUB_CLIENT_SECRET'}
   management-cache: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_REDIS_CACHE_PASSWORD'}
   management-limits: {file: '${URLSHORT_SECRETS_DIR:?}/management/URLSHORT_MANAGEMENT_REDIS_LIMITS_PASSWORD'}
   redirect-pg: {file: '${URLSHORT_SECRETS_DIR:?}/redirect/URLSHORT_REDIRECT_PG_PASSWORD'}

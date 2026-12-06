@@ -64,6 +64,9 @@ h2 { font-size: 1.25rem; line-height: 1.3; letter-spacing: -.025em; }
 .example-code { color: #b6c5ff; font-size: clamp(1.6rem, 4vw, 2.5rem); }
 .example-arrow { margin-block: 12px; color: #b6c5ff; font-size: 1.5rem; }
 .workspace { display: grid; grid-template-columns: minmax(260px, .9fr) minmax(0, 1.65fr); gap: 20px; }
+.public-view { max-width: 680px; margin-inline: auto; }
+.public-view .workspace { grid-template-columns: minmax(0, 1fr); }
+#public-note { margin-top: 18px; }
 .panel {
   align-self: start; min-width: 0; padding: clamp(18px, 3vw, 30px);
   border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface);

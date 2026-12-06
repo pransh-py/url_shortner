@@ -29,7 +29,9 @@ class CreationResult:
     replayed: bool = False
 
 
-async def create_link(request, actor, body, key) -> CreationResult:
+async def create_link(
+    request, actor, body, key, *, rate_limit=None, daily_limit=None
+) -> CreationResult:
     settings = request.app.state.settings
     fingerprint = request_fingerprint(body)
     try:
@@ -87,10 +89,15 @@ async def create_link(request, actor, body, key) -> CreationResult:
                         )
                         return CreationResult(422, result)
                     await request.app.state.limiter.consume(
-                        actor.id, now, settings.creation_rate_per_minute
+                        actor.id,
+                        now,
+                        settings.creation_rate_per_minute if rate_limit is None else rate_limit,
                     )
                     await consume_daily_quota(
-                        connection, owner_id=actor.id, now=now, limit=settings.daily_creation_limit
+                        connection,
+                        owner_id=actor.id,
+                        now=now,
+                        limit=settings.daily_creation_limit if daily_limit is None else daily_limit,
                     )
                     stored = await insert_new_link(connection, owner_id=actor.id, link=link)
                     cursor = await connection.execute("SELECT clock_timestamp()")
