@@ -53,7 +53,11 @@ def client(apps: Applications, *, headers=None):
 
 @asynccontextmanager
 async def opened(
-    settings: ManagementSettings, redirect_settings: RedirectSettings, *, transport=None
+    settings: ManagementSettings,
+    redirect_settings: RedirectSettings,
+    *,
+    transport=None,
+    wait_for_pools: bool = True,
 ):
     apps = Applications(
         create_management_app(settings, github_transport=transport),
@@ -62,4 +66,8 @@ async def opened(
     async with AsyncExitStack() as stack:
         await stack.enter_async_context(apps.management.router.lifespan_context(apps.management))
         await stack.enter_async_context(apps.redirect.router.lifespan_context(apps.redirect))
+        # Lifespans open pools in the background. Keep startup out of request timeouts.
+        if wait_for_pools:
+            await apps.management.state.pool.wait(timeout=5)
+            await apps.redirect.state.redirect_pool.wait(timeout=5)
         yield apps

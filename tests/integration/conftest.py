@@ -453,11 +453,11 @@ def api_lab(app_db, redis_pair, postgres_service):
     config, _ = runtime_settings(base, postgres_service, redis_pair, **defaults)
 
     @asynccontextmanager
-    async def opened(**changes):
+    async def opened(*, wait_for_pools=True, **changes):
         management, redirect = runtime_settings(
             base, postgres_service, redis_pair, **{**defaults, **changes}
         )
-        async with service_apps.opened(management, redirect) as apps:
+        async with service_apps.opened(management, redirect, wait_for_pools=wait_for_pools) as apps:
             async with service_apps.client(
                 apps,
                 headers={
