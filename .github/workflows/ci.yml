@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Lint and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install project tooling and dependencies
+        run: ./scripts/bootstrap.sh
+
+      - name: Lock check, lint, format and unit tests
+        run: ./scripts/check.sh
+
+  integration:
+    name: PostgreSQL, Redis and queue integration tests
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Install project tooling and dependencies
+        run: ./scripts/bootstrap.sh
+
+      - name: Check Docker prerequisites
+        run: |
+          docker --version
+          docker compose version
+          docker info --format '{{.ServerVersion}}'
+
+      - name: Run integration tests with disposable services
+        run: .venv/bin/python -m pytest -m integration tests/integration --tb=short
+
+      - name: Remove leftover test containers
+        if: ${{ always() }}
+        timeout-minutes: 2
+        shell: bash
+        run: |
+          docker ps -aq --filter 'name=^/urlshort-(test-|acl-)' |
+            while IFS= read -r container; do
+              docker rm --force --volumes "$container"
+            done
+
+  package:
+    name: Validate Compose and build the ARM64 image
+    needs: integration
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      URLSHORT_IMAGE: url-shortener:ci-${{ github.sha }}
+    steps:
+      - name: Check out code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate Compose configurations with example settings
+        shell: bash
+        run: |
+          docker compose --env-file .env.example -f compose.yaml config --quiet
+          production=(docker compose --env-file .env.production.example --profile ops -f compose.production.yaml)
+          "${production[@]}" config --quiet
+          "${production[@]}" -f compose.maintenance.yaml config --quiet
+          URLSHORT_GITHUB_CLIENT_ID=example URLSHORT_GITHUB_ALLOWED_IDS='[123456]' \
+            "${production[@]}" -f compose.production.github.yaml config --quiet
+
+      - name: Build the application image for EC2
+        run: docker buildx build --platform linux/arm64 --load --tag "$URLSHORT_IMAGE" .
+
+      - name: Check services and packaged files inside the image
+        working-directory: src/url_shortener
+        run: |
+          docker run --rm -i --network none --read-only --cap-drop ALL \
+            "$URLSHORT_IMAGE" python - migrations/*.sql <<'PY'
+          import os
+          import sys
+          from importlib.resources import files
+
+          from url_shortener.api.app import create_management_app
+          from url_shortener.redirector.app import create_redirect_app
+          from url_shortener.worker.__main__ import main
+
+          if os.getuid() != 10001:
+              raise SystemExit("Unexpected application user")
+          package = files("url_shortener")
+          for path in ("web/index.html", "web/app.js", "web/app.css", *sys.argv[1:]):
+              if not (package / path).is_file():
+                  raise SystemExit(f"Missing from image: {path}")
+          print("Service imports, runtime user, web assets and migrations OK")
+          PY

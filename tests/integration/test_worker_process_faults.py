@@ -90,6 +90,8 @@ def test_frozen_backend_mid_transaction_is_bounded_and_replays_once(
     event_queue["client"].send_message(QueueUrl=event_queue["url"], MessageBody=encode(event))
     script = """
 import subprocess
+import time
+from pathlib import Path
 from url_shortener.worker.db import WorkerConnection
 from url_shortener.worker.consumer import Consumer
 from url_shortener.worker.settings import WorkerSettings
@@ -98,24 +100,36 @@ def pause_after_insert(self, query, *args, **kwargs):
     cursor = original(self, query, *args, **kwargs)
     if str(query).startswith("INSERT INTO analytics.click_events"):
         subprocess.run(["docker", "pause", CONTAINER], check=True, capture_output=True)
+        Path("postgres-paused").write_text(str(time.monotonic()))
     return cursor
 WorkerConnection.execute = pause_after_insert
 Consumer(WorkerSettings(_env_file=None, _secrets_dir=())).run(once=True)
 """.replace("CONTAINER", repr(postgres_service.container))
-    begin = time.monotonic()
+    paused = tmp_path / "postgres-paused"
+    child = subprocess.Popen(
+        [sys.executable, "-c", script],
+        cwd=tmp_path,
+        env=environment(settings),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
     try:
-        child = subprocess.run(
-            [sys.executable, "-c", script],
-            cwd=tmp_path,
-            env=environment(settings),
-            capture_output=True,
-            timeout=8,
-        )
-        assert child.returncode == 0
-        assert time.monotonic() - begin < 5
+        # Bound cold startup separately from the worker's response to a frozen database.
+        deadline = time.monotonic() + 8
+        while not paused.exists():
+            assert child.poll() is None, "Worker exited before pausing PostgreSQL"
+            assert time.monotonic() < deadline, "Worker did not reach the database pause"
+            time.sleep(0.02)
+        assert child.wait(timeout=5) == 0
+        assert time.monotonic() - float(paused.read_text()) < 5
     finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
         subprocess.run(
-            ["docker", "unpause", postgres_service.container], check=True, capture_output=True
+            ["docker", "unpause", postgres_service.container],
+            check=paused.exists(),
+            capture_output=True,
         )
     metrics = json.loads(settings.metrics_path.read_text())
     assert metrics["database_timeouts"] >= 1 and metrics.get("acknowledged", 0) == 0
