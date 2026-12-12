@@ -78,6 +78,8 @@ jobs:
     needs: integration
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
     env:
       URLSHORT_IMAGE: url-shortener:ci-${{ github.sha }}
     steps:
@@ -97,7 +99,9 @@ jobs:
             "${production[@]}" -f compose.production.github.yaml config --quiet
 
       - name: Build the application image for EC2
-        run: docker buildx build --platform linux/arm64 --load --tag "$URLSHORT_IMAGE" .
+        run: |
+          docker buildx build --platform linux/arm64 --load --tag "$URLSHORT_IMAGE" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" .
 
       - name: Check services and packaged files inside the image
         working-directory: src/url_shortener
@@ -120,3 +124,104 @@ jobs:
                   raise SystemExit(f"Missing from image: {path}")
           print("Service imports, runtime user, web assets and migrations OK")
           PY
+
+      - name: Save the tested ARM64 image
+        if: github.event_name == 'push' && github.repository == 'pransh-py/url_shortner' && github.ref == 'refs/heads/main'
+        run: docker image save --platform linux/arm64 --output "$RUNNER_TEMP/image.tar" "$URLSHORT_IMAGE"
+
+      - name: Pass the tested image to the publisher
+        id: upload
+        if: github.event_name == 'push' && github.repository == 'pransh-py/url_shortner' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+
+  publish:
+    name: Publish tested ARM64 image to ECR
+    needs: package
+    if: github.event_name == 'push' && github.repository == 'pransh-py/url_shortner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+    env:
+      ACCOUNT_ID: '550869127678'
+      REPOSITORY: url-shortener
+      URLSHORT_IMAGE: url-shortener:ci-${{ github.sha }}
+    steps:
+      - name: Download the image from this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.package.outputs.artifact-id }}
+          path: ${{ runner.temp }}/tested
+          digest-mismatch: error
+
+      - name: Verify the image platform and source commit
+        id: image
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/tested/image.tar"
+          docker image load --input "$archive"
+          docker image inspect "$URLSHORT_IMAGE" | jq -e --arg sha "$GITHUB_SHA" '
+            .[0] | .Os == "linux" and .Architecture == "arm64"
+            and .Config.Labels["org.opencontainers.image.revision"] == $sha
+          ' >/dev/null
+
+          # Compare the image config (including layer hashes) across Docker and ECR.
+          config=$(tar -xOf "$archive" manifest.json | jq -er 'select(length == 1) | .[0].Config')
+          digest=$(tar -xOf "$archive" "$config" | sha256sum | cut -d ' ' -f 1)
+          echo "config=sha256:$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Sign in to AWS with GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ap-south-1
+          audience: sts.amazonaws.com
+          role-to-assume: arn:aws:iam::${{ env.ACCOUNT_ID }}:role/url-shortener-github-main
+          role-session-name: ecr-${{ github.run_id }}-${{ github.run_attempt }}
+          role-duration-seconds: 900
+          allowed-account-ids: ${{ env.ACCOUNT_ID }}
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+
+      - name: Push the commit tag and verify it in ECR
+        shell: bash
+        env:
+          EXPECTED_CONFIG: ${{ steps.image.outputs.config }}
+        run: |
+          set -u
+          registry="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+          target="$registry/$REPOSITORY:$GITHUB_SHA"
+          lookup() {
+            aws ecr batch-get-image --repository-name "$REPOSITORY" \
+              --image-ids "imageTag=$GITHUB_SHA" --output json --no-cli-pager
+          }
+
+          # ECR tags are immutable. Only a confirmed missing tag warrants an upload.
+          result=$(lookup)
+          if jq -e '.failures[0].failureCode == "ImageNotFound"' <<< "$result" >/dev/null; then
+            export DOCKER_CONFIG
+            DOCKER_CONFIG=$(mktemp -d)
+            trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+            docker image tag "$URLSHORT_IMAGE" "$target"
+            docker image push --platform linux/arm64 "$target"
+            result=$(lookup)
+          fi
+
+          if ! digest=$(jq -er --arg config "$EXPECTED_CONFIG" --arg tag "$GITHUB_SHA" '
+            select((.failures | length) == 0 and (.images | length) == 1)
+            | .images[0] | select(.imageId.imageTag == $tag)
+            | select((.imageManifest | fromjson).config.digest == $config)
+            | .imageId.imageDigest | select(test("^sha256:[0-9a-f]{64}$"))
+          ' <<< "$result"); then
+            echo "::error::ECR did not confirm the tested image for commit $GITHUB_SHA."
+            exit 1
+          fi
+          echo "Verified $REPOSITORY:$GITHUB_SHA at $digest"
+          printf '### Verified ECR image\n\nCommit `%s`\n\n`%s@%s`\n' \
+            "$GITHUB_SHA" "$REPOSITORY" "$digest" >> "$GITHUB_STEP_SUMMARY"
