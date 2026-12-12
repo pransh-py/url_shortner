@@ -1,0 +1,44 @@
+name: Verify AWS OIDC
+
+on: workflow_dispatch
+
+permissions: {}
+
+jobs:
+  identity:
+    name: Verify the AWS role for main
+    if: github.repository == 'pransh-py/url_shortner' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      id-token: write
+    env:
+      ACCOUNT_ID: '550869127678'
+      ROLE_NAME: url-shortener-github-main
+      SESSION_NAME: oidc-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Exchange the GitHub identity token for a temporary AWS session
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          aws-region: ap-south-1
+          audience: sts.amazonaws.com
+          role-to-assume: arn:aws:iam::${{ env.ACCOUNT_ID }}:role/${{ env.ROLE_NAME }}
+          role-session-name: ${{ env.SESSION_NAME }}
+          role-duration-seconds: 900
+          allowed-account-ids: ${{ env.ACCOUNT_ID }}
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+          # Keep this check read-only even if the role gains deployment permissions later.
+          inline-session-policy: >-
+            {"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"sts:GetCallerIdentity","Resource":"*"}]}
+
+      - name: Verify the exact AWS account, role and session for this run
+        shell: bash
+        run: |
+          expected="arn:aws:sts::${ACCOUNT_ID}:assumed-role/${ROLE_NAME}/${SESSION_NAME}"
+          actual="$(aws sts get-caller-identity --query Arn --output text --no-cli-pager)"
+          if [[ "$actual" != "$expected" ]]; then
+            echo "::error::AWS returned an unexpected role session."
+            exit 1
+          fi
+          echo "Verified AWS role $ROLE_NAME for session $SESSION_NAME."
