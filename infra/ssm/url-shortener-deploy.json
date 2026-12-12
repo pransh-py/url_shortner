@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "2.2",
+  "description": "Deploy a URL shortener image by digest from the Mumbai ECR repository.",
+  "parameters": {
+    "ImageDigest": {
+      "type": "String",
+      "description": "SHA-256 image digest verified by the main CI publisher.",
+      "allowedPattern": "^sha256:[0-9a-f]{64}$",
+      "interpolationType": "ENV_VAR"
+    }
+  },
+  "mainSteps": [
+    {
+      "name": "DeployUrlShortener",
+      "action": "aws:runShellScript",
+      "precondition": { "StringEquals": ["platformType", "Linux"] },
+      "inputs": {
+        "timeoutSeconds": "900",
+        "runCommand": [
+          "set -eu",
+          "export LC_ALL=C",
+          "invalid() { echo 'Missing or invalid image digest' >&2; exit 64; }",
+          "digest=${SSM_ImageDigest:-}",
+          "case $digest in sha256:*) hex=${digest#sha256:} ;; *) invalid ;; esac",
+          "[ \"${#hex}\" -eq 64 ] || invalid",
+          "case $hex in *[!0-9a-f]*) invalid ;; esac",
+          "repo=550869127678.dkr.ecr.ap-south-1.amazonaws.com/url-shortener",
+          "helper=/usr/local/sbin/url-shortener-deploy",
+          "if [ ! -f \"$helper\" ] || [ ! -x \"$helper\" ] || [ -L \"$helper\" ]; then",
+          "  echo 'Deployment helper is missing or unsafe' >&2",
+          "  exit 78",
+          "fi",
+          "exec \"$helper\" \"$repo@$digest\""
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DeployOnlyToUrlShortener",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ssm:ap-south-1:550869127678:document/url-shortener-deploy",
+        "arn:aws:ec2:ap-south-1:550869127678:instance/i-0d4b3fe07812d8d39"
+      ]
+    },
+    {
+      "Sid": "ReadKnownCommandResultsInMumbai",
+      "Effect": "Allow",
+      "Action": "ssm:GetCommandInvocation",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {"aws:RequestedRegion": "ap-south-1"}
+      }
+    }
+  ]
+}
