@@ -1,3 +1,20 @@
+// Refresh starts a new shortening task. A shared fragment still opens its
+// section on a direct visit, and link detail pages keep their own URL.
+const refreshHome = location.pathname === "/" &&
+  performance.getEntriesByType("navigation")[0]?.type === "reload";
+if (refreshHome) {
+  const previousRestoration = history.scrollRestoration;
+  history.scrollRestoration = "manual";
+  if (location.hash) history.replaceState(history.state, "", location.pathname + location.search);
+  window.scrollTo(0, 0);
+  window.addEventListener("pageshow", () => {
+    requestAnimationFrame(() => {
+      if (!location.hash) window.scrollTo(0, 0);
+      history.scrollRestoration = previousRestoration;
+    });
+  }, { once: true });
+}
+
 // Keep optional motion independent of link creation and of the site's security policy.
 document.documentElement.classList.add("m-enter");
 setTimeout(() => document.documentElement.classList.add("m-enter-done"), 700);
