@@ -96,6 +96,7 @@ function clearField(input, error) {
 
 function clearResult() {
   el("create-result").hidden = true;
+  el("create-form").hidden = false;
   el("result-url").value = "";
   el("open-result").removeAttribute("href");
 }
@@ -143,7 +144,7 @@ function clearPrivateState() {
   el("destination").readOnly = false;
   el("create-expiry").readOnly = false;
   el("create-link").disabled = false;
-  el("create-link").textContent = "Create short link";
+  el("create-action").textContent = "Shorten link";
   changing = false;
   for (const id of ["create-status", "list-status", "detail-status"]) el(id).textContent = "";
   for (const id of ["create-error", "list-error", "detail-error"]) showError(id);
@@ -178,7 +179,9 @@ function showSignIn(message = "", focus = false) {
   el("my-links-panel").hidden = true;
   el("public-intro").hidden = !publicHome;
   el("public-note").hidden = !publicHome;
-  el("dashboard-heading").textContent = publicHome ? "Shorten a link" : "Short links";
+  el("sign-in-intro").textContent = features.github_sign_in_enabled
+    ? "Sign in to see your links and change their settings."
+    : "Link management requires an account. Sign-in is currently unavailable.";
   showSessionError(message);
   if (focus) el(publicHome ? "dashboard-heading" : "sign-in-heading").focus();
 }
@@ -226,6 +229,7 @@ function showFields(error, fields) {
     showError(message, field.message);
     first ??= input;
   }
+  if (first === "create-expiry") expandExpiry(true);
   if (first) el(first).focus();
   return Boolean(first);
 }
@@ -507,20 +511,36 @@ async function createLink(event) {
   const url = el("destination").value.trim();
   const expiry = el("create-expiry").value;
   const expires_at = expiry ? parseExpiry(expiry, "create-expiry", "create-expiry-error") : null;
-  if (expiry && !expires_at) return;
+  if (expiry && !expires_at) {
+    expandExpiry(true);
+    expiryInput.focus();
+    return;
+  }
   const body = JSON.stringify(expiry ? { url, expires_at } : { url });
-  if (createDraft?.body !== body || createDraft.public !== !session) {
+  // The server may already have saved the original submission before a retry.
+  const retry = createDraft?.body === body && createDraft.public === !session;
+  if (!retry && expiry && Date.parse(expires_at) <= Date.now()) {
+    expandExpiry(true);
+    showError("create-expiry-error", "Choose a future date and time.");
+    el("create-expiry").setAttribute("aria-invalid", "true");
+    el("create-expiry").focus();
+    return;
+  }
+  if (!retry) {
     createDraft = { body, key: crypto.randomUUID(), started: Date.now(), public: !session };
   }
   button.disabled = true;
   el("destination").readOnly = true;
   el("create-expiry").readOnly = true;
-  el("create-status").textContent = "Creating link…";
+  el("create-action").textContent = "Shortening…";
+  el("create-status").textContent = "";
   try {
     const { data } = await sendCreation(createDraft);
     renderShortUrl("result", data.short_url);
     createDraft = null;
+    el("create-form").hidden = true;
     el("create-result").hidden = false;
+    el("copy-result").focus({ preventScroll: true });
     el("create-status").textContent = "Short link created.";
     el("create-form").reset();
     if (session) void loadLinks();
@@ -541,7 +561,7 @@ async function createLink(event) {
   } finally {
     if (epoch === authEpoch) {
       button.disabled = false;
-      button.textContent = createDraft ? "Retry creation" : "Create short link";
+      el("create-action").textContent = createDraft ? "Retry creation" : "Shorten link";
       el("destination").readOnly = false;
       el("create-expiry").readOnly = false;
     }
@@ -578,10 +598,9 @@ async function boot() {
     session = data;
     el("public-sign-in").hidden = true;
     el("dashboard-view").classList.remove("public-view");
-    el("my-links-panel").hidden = false;
+    el("my-links-panel").hidden = DETAIL.test(location.pathname);
     el("public-intro").hidden = true;
     el("public-note").hidden = true;
-    el("dashboard-heading").textContent = "Short links";
     const returnPath = takeReturnPath();
     if (location.pathname === "/" && returnPath && returnPath !== "/") {
       location.replace(returnPath);
@@ -603,6 +622,73 @@ async function boot() {
   }
 }
 
+function expandExpiry(open) {
+  el("expiry-options").hidden = !open;
+  el("choose-expiry").setAttribute("aria-expanded", String(open));
+}
+
+const expiryInput = el("create-expiry");
+const expiryToggle = el("choose-expiry");
+expiryToggle.addEventListener("click", () => {
+  if (el("expiry-options").hidden) expandExpiry(true);
+  else finishExpiry();
+});
+expiryInput.addEventListener("invalid", () => expandExpiry(true));
+expiryInput.addEventListener("input", () => {
+  clearField("create-expiry", "create-expiry-error");
+  el("expiry-value").textContent = expiryInput.value
+    ? dateFormat.format(new Date(expiryInput.value)) : "Set expiry";
+});
+
+function finishExpiry() {
+  if (!expiryInput.reportValidity()) return;
+  expandExpiry(false);
+  expiryToggle.focus();
+}
+
+for (const preset of document.querySelectorAll("[data-hours]")) {
+  preset.addEventListener("click", () => {
+    if (expiryInput.readOnly) return;
+    const hours = Number(preset.dataset.hours);
+    expiryInput.value = hours ? localInputValue(Date.now() + hours * 3600000) : "";
+    expiryInput.dispatchEvent(new Event("input"));
+    finishExpiry();
+  });
+}
+el("finish-expiry").addEventListener("click", finishExpiry);
+el("expiry-options").addEventListener("keydown", event => {
+  if (event.key === "Escape") finishExpiry();
+});
+el("create-form").addEventListener("reset", () => {
+  expandExpiry(false);
+  el("expiry-value").textContent = "Set expiry";
+});
+el("another-link").addEventListener("click", () => {
+  clearResult();
+  el("create-status").textContent = "";
+  el("destination").focus();
+});
+
+el("paste-link").addEventListener("click", async () => {
+  const field = el("destination");
+  if (field.readOnly) return;
+  const initial = field.value;
+  const epoch = authEpoch;
+  try {
+    const value = (await navigator.clipboard.readText()).trim();
+    if (epoch !== authEpoch || initial !== field.value || field.readOnly || el("create-form").hidden) return;
+    if (!value) throw new Error("Empty clipboard");
+    field.value = value;
+    field.dispatchEvent(new Event("input"));
+    field.focus();
+  } catch {
+    if (epoch !== authEpoch || field.readOnly || el("create-form").hidden) return;
+    field.focus();
+    showError("destination-error", "Paste your URL directly into this field.");
+  }
+});
+el("destination").addEventListener("input", () => clearField("destination", "destination-error"));
+
 for (const id of ["sign-in", "public-sign-in"]) {
   el(id).addEventListener("click", () => {
     try {
@@ -619,7 +705,7 @@ for (const id of ["destination", "create-expiry"]) {
   el(id).addEventListener("input", () => {
     if (!createDraft) return;
     createDraft = null;
-    el("create-link").textContent = "Create short link";
+    el("create-action").textContent = "Shorten link";
   });
 }
 el("copy-result").addEventListener("click", () => copyUrl("result", "create-status"));

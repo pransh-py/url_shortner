@@ -1,109 +1,149 @@
 <!doctype html>
-<html lang="en" data-type="software">
+<html lang="en" data-type="software" data-radius="soft" data-buttons="arrow" data-motion="on" data-ground="sky">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Create and manage shareable short links with optional expiration.">
+  <title>URL Shortener</title>
+  <meta name="description" content="Create a short link with an optional expiry, then explore how url-ly.in handles redirects with FastAPI, PostgreSQL and Redis.">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="theme-color" content="#f4f6fa">
-  <title>URL Shortener</title>
+  <meta name="theme-color" content="#050a11">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://app.url-ly.in/">
+  <meta property="og:title" content="url-ly.in — URL Shortener">
+  <meta property="og:description" content="Shorten a URL, choose when it expires and share it without an account.">
+  <meta property="og:image" content="https://app.url-ly.in/assets/horizon.webp">
+  <link rel="preload" href="/assets/fonts/epilogue.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/assets/fonts/serif.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/assets/motion/motion.css">
   <link rel="stylesheet" href="/assets/app.css">
   <script type="module" src="/assets/app.js"></script>
+  <script type="module" src="/assets/site.js"></script>
+  <script type="module" src="/assets/sky.js"></script>
 </head>
-<body>
-  <a class="skip" href="#main">Skip to content</a>
-  <header class="site-header">
-    <div class="wrap topbar">
-      <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">↗</span> URL Shortener</a>
-      <a class="button secondary" id="public-sign-in" href="/api/v1/auth/github/start" aria-label="Sign in with GitHub" hidden>Sign in</a>
-      <div class="account" id="account" hidden>
-        <span id="account-name"></span>
-        <button class="button secondary" type="button" id="sign-out">Sign out</button>
+<body id="top">
+  <div class="sky" aria-hidden="true">
+    <div class="nebula"></div>
+    <div class="dust"><i></i><i></i></div>
+    <canvas class="starfield"></canvas>
+    <div class="comets">
+      <i></i><i></i><i></i><i></i><i></i><i></i>
+      <i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+  </div>
+  <header class="nav">
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="wrap nav__bar">
+      <a class="brand" aria-label="url-ly.in home" href="/">url-ly.in</a>
+      <nav class="nav__links" aria-label="Main" id="navigation">
+        <a href="/#top">Shorten</a>
+        <a href="/#architecture">Architecture</a>
+        <a href="/#docs">Docs</a>
+        <a href="/#contribute">Contribute</a>
+      </nav>
+      <div class="nav__actions">
+        <a class="source button" href="https://github.com/pransh-py/url_shortner" target="_blank" rel="noopener noreferrer"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12c0 5.303 3.438 9.8 8.205 11.385c.6.113.82-.258.82-.577c0-.285-.01-1.04-.015-2.04c-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729c1.205.084 1.838 1.236 1.838 1.236c1.07 1.835 2.809 1.305 3.495.998c.108-.776.417-1.305.76-1.605c-2.665-.3-5.466-1.332-5.466-5.93c0-1.31.465-2.38 1.235-3.22c-.135-.303-.54-1.523.105-3.176c0 0 1.005-.322 3.3 1.23c.96-.267 1.98-.399 3-.405c1.02.006 2.04.138 3 .405c2.28-1.552 3.285-1.23 3.285-1.23c.645 1.653.24 2.873.12 3.176c.765.84 1.23 1.91 1.23 3.22c0 4.61-2.805 5.625-5.475 5.92c.42.36.81 1.096.81 2.22c0 1.606-.015 2.896-.015 3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg> GitHub <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+        <a class="button secondary" id="public-sign-in" href="/api/v1/auth/github/start" hidden>Sign in</a>
+        <div class="account" id="account" hidden>
+          <span id="account-name"></span>
+          <button class="button secondary" type="button" id="sign-out">Sign out</button>
+        </div>
+        <button type="button" class="icon-button" id="menu-toggle" aria-label="Open menu" aria-controls="navigation" aria-expanded="false"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M4 5h16M4 12h16M4 19h16"/></svg><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M18 6L6 18M6 6l12 12"/></svg></button>
       </div>
     </div>
   </header>
 
-  <main class="wrap main" id="main" tabindex="-1">
-    <p id="session-status" class="status" role="status">Checking your session…</p>
+  <main id="main" tabindex="-1">
+    <p id="session-status" class="status" role="status">Loading shortener…</p>
     <div class="notice" id="session-error" hidden>
       <p id="session-error-text" role="alert"></p>
       <button type="button" class="button secondary" id="session-retry" hidden>Check session again</button>
     </div>
     <noscript><p class="notice">Enable JavaScript to create and manage links.</p></noscript>
-
     <section class="welcome" id="sign-in-view" aria-labelledby="sign-in-heading" hidden>
-      <div>
-        <h1 id="sign-in-heading" tabindex="-1">URL shortener</h1>
-        <p class="lead">Create short links you can share anywhere. Sign in to manage your links.</p>
-        <a class="button primary" id="sign-in" href="/api/v1/auth/github/start">Sign in with GitHub <span aria-hidden="true">↗</span></a>
-        <a class="button primary" id="public-home" href="/" hidden>Create a short link</a>
-      </div>
-      <div class="example-panel">
-        <p class="label">Destination URL</p>
-        <p class="example-url">https://example.com/docs/getting-started</p>
-        <p class="example-arrow" aria-hidden="true">↓</p>
-        <p class="label">Short code</p>
-        <p class="example-code">k7m2q9xa</p>
-      </div>
+      <h1 id="sign-in-heading" tabindex="-1">Manage your links</h1>
+      <p class="lead" id="sign-in-intro">Sign in to see your links and change their settings.</p>
+      <a class="button primary" id="sign-in" href="/api/v1/auth/github/start"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12c0 5.303 3.438 9.8 8.205 11.385c.6.113.82-.258.82-.577c0-.285-.01-1.04-.015-2.04c-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729c1.205.084 1.838 1.236 1.838 1.236c1.07 1.835 2.809 1.305 3.495.998c.108-.776.417-1.305.76-1.605c-2.665-.3-5.466-1.332-5.466-5.93c0-1.31.465-2.38 1.235-3.22c-.135-.303-.54-1.523.105-3.176c0 0 1.005-.322 3.3 1.23c.96-.267 1.98-.399 3-.405c1.02.006 2.04.138 3 .405c2.28-1.552 3.285-1.23 3.285-1.23c.645 1.653.24 2.873.12 3.176c.765.84 1.23 1.91 1.23 3.22c0 4.61-2.805 5.625-5.475 5.92c.42.36.81 1.096.81 2.22c0 1.606-.015 2.896-.015 3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg> Sign in with GitHub</a>
+      <a class="button secondary" id="public-home" href="/">Create a short link</a>
     </section>
 
-    <section id="dashboard-view" aria-labelledby="dashboard-heading" hidden>
-      <div class="view-heading">
-        <h1 id="dashboard-heading" tabindex="-1">Short links</h1>
-        <p class="lead" id="public-intro" hidden>No account needed. Paste a destination URL to create a short link.</p>
-      </div>
-      <div class="workspace">
-        <section class="panel create-panel" aria-labelledby="create-heading">
-          <h2 id="create-heading">Create a link</h2>
-          <form id="create-form">
-            <label for="destination">Destination URL</label>
-            <input id="destination" type="url" placeholder="https://example.com/docs" autocomplete="off" maxlength="2048" required aria-describedby="destination-error">
-            <p class="field-error" id="destination-error" hidden></p>
-            <label for="create-expiry">Expires at <span class="hint">(optional)</span></label>
-            <input id="create-expiry" type="datetime-local" step="1" aria-describedby="create-zone create-expiry-error">
-            <p class="hint" id="create-zone"></p>
-            <p class="field-error" id="create-expiry-error" hidden></p>
-            <button class="button primary" id="create-link" type="submit">Create short link</button>
-            <p class="status" id="create-status" role="status"></p>
-            <p class="field-error" id="create-error" role="alert" hidden></p>
-            <p class="hint" id="public-note" hidden>Save your short link. Links created without an account cannot be edited or deleted here.</p>
-          </form>
-          <div class="result" id="create-result" hidden>
-            <label for="result-url">Short URL</label>
-            <input id="result-url" type="text" readonly>
-            <div class="actions">
-              <button class="button secondary" id="copy-result" type="button">Copy link</button>
-              <a class="button secondary" id="open-result" target="_blank" rel="noopener noreferrer">Open link ↗</a>
+    <section id="dashboard-view" class="hero hero--centred" data-enter aria-labelledby="dashboard-heading" hidden>
+      <div class="wrap hero__body">
+        <div class="hero-text">
+          <div class="glints" aria-hidden="true">
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="hero__copy">
+            <h1 id="dashboard-heading" data-enter-whole tabindex="-1">Long URLs, <em>made short.</em></h1>
+            <p class="lead" id="public-intro">Get an 8-character code and choose when your link expires.</p>
+          </div>
+          <div class="app-frame hero__window" data-visual>
+            <form id="create-form" aria-label="Shorten a URL">
+              <div class="url-entry">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="m11 6l1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13m-5 5l-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11m3 4l6-6"/></svg>
+                <input id="destination" type="url" aria-label="Destination URL" placeholder="Paste your long URL here" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="2048" required aria-describedby="destination-error">
+                <button class="quiet" id="paste-link" aria-label="Paste URL" type="button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></g></svg> Paste</button>
+              </div>
+              <p id="destination-error" class="field-error" hidden></p>
+              <div class="form-row">
+                <button type="button" class="quiet" id="choose-expiry" aria-expanded="false" aria-controls="expiry-options">
+                  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M8 2v3m8-3v3"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01M16 17h.01"/></g></svg> <span id="expiry-value">Set expiry</span> <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="m6 9l6 6l6-6"/></svg>
+                </button>
+                <button class="button primary" id="create-link" type="submit"><span id="create-action">Shorten link</span> <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M5 12h14m-7-7l7 7l-7 7"/></svg></button>
+              </div>
+              <div id="expiry-options" hidden>
+                <div class="presets">
+                  <button type="button" data-hours="1">1 hour</button>
+                  <button type="button" data-hours="24">24 hours</button>
+                  <button type="button" data-hours="168">7 days</button>
+                  <button type="button" data-hours="0">No expiry</button>
+                </div>
+                <div class="date-entry">
+                  <input id="create-expiry" type="datetime-local" step="1" aria-label="Expiry date and time" aria-describedby="create-zone create-expiry-error">
+                  <button class="button secondary" id="finish-expiry" type="button">Done</button>
+                </div>
+                <p class="hint" id="create-zone"></p>
+              </div>
+              <p class="field-error" id="create-expiry-error" hidden></p>
+              <p class="field-error" id="create-error" role="alert" hidden></p>
+            </form>
+            <div class="result" id="create-result" hidden>
+              <input aria-label="Your short URL" id="result-url" type="text" readonly>
+              <div class="actions">
+                <button class="button primary" id="copy-result" type="button"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></g></svg> Copy link</button>
+                <a class="button secondary" id="open-result" target="_blank" rel="noopener noreferrer">Open link <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+                <button type="button" class="quiet" id="another-link"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M5 12h14m-7-7v14"/></svg> New link</button>
+              </div>
             </div>
+            <p class="status" id="create-status" role="status"></p>
           </div>
-        </section>
-
-        <section class="panel list-panel" id="my-links-panel" aria-labelledby="links-heading">
-          <div class="list-header">
-            <h2 id="links-heading" tabindex="-1">My links</h2>
-            <button class="button secondary" type="button" id="refresh-links">Refresh</button>
-          </div>
-          <div class="filter">
-            <label for="state-filter">State</label>
-            <select id="state-filter">
-              <option value="">All states</option>
-              <option value="active">Active</option>
-              <option value="disabled">Disabled</option>
-              <option value="blocked">Blocked</option>
-            </select>
-          </div>
-          <p class="status" id="list-status" role="status"></p>
-          <p class="field-error" id="list-error" role="alert" hidden></p>
-          <ul class="link-list" id="link-list"></ul>
-          <div class="page-controls">
-            <button class="button secondary" type="button" id="next-links" hidden>Next page</button>
-          </div>
-        </section>
+          <p class="hint" id="public-note">No account needed. Public links can’t be edited later.</p>
+          <a class="explore" href="#architecture">Explore the architecture <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M12 5v14m7-7l-7 7l-7-7"/></svg></a>
+        </div>
       </div>
     </section>
-
-    <section id="detail-view" aria-labelledby="detail-heading" hidden>
+    <section class="wrap panel list-panel" hidden id="my-links-panel" aria-labelledby="links-heading">
+      <div class="list-header">
+        <h2 id="links-heading" tabindex="-1">My links</h2>
+        <button class="button secondary" type="button" id="refresh-links">Refresh</button>
+      </div>
+      <div class="filter">
+        <label for="state-filter">State</label>
+        <select id="state-filter">
+          <option value="">All states</option>
+          <option value="active">Active</option>
+          <option value="disabled">Disabled</option>
+          <option value="blocked">Blocked</option>
+        </select>
+      </div>
+      <p class="status" id="list-status" role="status"></p>
+      <p class="field-error" id="list-error" role="alert" hidden></p>
+      <ul class="link-list" id="link-list"></ul>
+      <div class="page-controls">
+        <button class="button secondary" type="button" id="next-links" hidden>Next page</button>
+      </div>
+    </section>
+    <section class="wrap" id="detail-view" aria-labelledby="detail-heading" hidden>
       <a class="back" href="/">← My links</a>
       <div class="view-heading detail-heading">
         <h1 id="detail-heading" tabindex="-1">Link details</h1>
@@ -179,6 +219,130 @@
         <button class="button danger" value="delete">Delete link</button>
       </form>
     </dialog>
+    <section class="architecture section" id="architecture" aria-labelledby="map-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="map-heading">System <em>architecture</em></h2>
+          <div class="map-tools">
+            <div class="map-tabs" role="group" aria-label="Architecture view">
+              <button type="button" data-diagram="architecture" aria-pressed="true">Application</button>
+              <button type="button" data-diagram="aws" aria-pressed="false">AWS</button>
+            </div>
+            <div class="actions">
+              <button type="button" class="icon-button" id="zoom-diagram" aria-label="Expand architecture diagram" title="Expand drawing"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M15 3h6v6m0-6l-7 7M3 21l7-7m-1 7H3v-6"/></svg></button>
+              <a id="download-drawing" class="button secondary" aria-label="Download application Excalidraw" title="Download Excalidraw" href="/assets/architecture.excalidraw" download="url-ly-application.excalidraw"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M12 15V3m9 12v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10l5 5l5-5"/></g></svg> Download Excalidraw</a>
+            </div>
+          </div>
+        </div>
+        <div class="drawing" aria-live="polite">
+          <picture id="map-image">
+            <source media="(max-width: 700px)" srcset="/assets/architecture-mobile.svg" width="638" height="780">
+            <img src="/assets/architecture.svg" height="633" width="1252" loading="lazy" alt="Caddy routes creation to FastAPI, Redis limits and PostgreSQL. Redirects use Redis cache or PostgreSQL. SQS sends events to an analytics worker, which updates PostgreSQL. Repeated failures go to the dead-letter queue.">
+          </picture>
+        </div>
+      </div>
+    </section>
+    <dialog id="diagram-view" aria-label="System architecture">
+      <button class="icon-button" type="button" aria-label="Close drawing" autofocus><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M18 6L6 18M6 6l12 12"/></svg></button>
+      <div class="zoom-scroll" tabindex="0" aria-label="Scrollable architecture drawing">
+        <img src="/assets/architecture.svg" width="1252" height="633" loading="lazy" alt="Full-size architecture drawing">
+      </div>
+    </dialog>
+
+    <section class="docs section" id="docs" aria-labelledby="docs-heading">
+      <div class="wrap">
+        <div class="section-head">
+          <h2 id="docs-heading">Project <em>docs</em></h2>
+          <a class="button secondary" href="https://github.com/pransh-py/url_shortner#local-development">Run locally <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+        </div>
+        <div class="reader split">
+          <nav class="topics" aria-label="Documentation topics">
+            <a href="#flow" aria-current="location"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><rect width="8" height="8" x="3" y="3" rx="2"/><path d="M7 11v4a2 2 0 0 0 2 2h4"/><rect width="8" height="8" x="13" y="13" rx="2"/></g></svg> Request flow</a>
+            <a href="#decisions"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M16 3h5v5M8 3H3v5"/><path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3m12 6l6-6"/></g></svg> Design decisions</a>
+            <a href="#stack"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></g></svg> Tech stack</a>
+            <a href="#analytics"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M12 16v5m4-6.361V21m4-10.344V21m2-18l-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15m2 3.463V21m4-6.344V21"/></svg> Analytics</a>
+            <a href="#releases"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9"/></svg> Deployment</a>
+            <a href="#limits"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12l2 2l4-4"/></g></svg> Limits &amp; expiry</a>
+          </nav>
+          <div class="chapters">
+            <article id="flow" tabindex="-1">
+              <h3>What happens when you share a link?</h3>
+              <p>Suppose you’re sharing a registration form. You paste the address, choose Friday evening as the deadline and click Shorten link.</p>
+              <ol class="steps">
+                <li><strong>Create.</strong> Caddy routes the request to the management API. FastAPI validates the URL and date. PostgreSQL saves the destination against a random code such as <code>k7m2q9xa</code>.</li>
+                <li><strong>Open.</strong> Someone visits <code>s.url-ly.in/k7m2q9xa</code>. After checking its own rate limit, the redirect service looks in the Redis cache. On a miss, it reads PostgreSQL and caches the result.</li>
+                <li><strong>Redirect.</strong> A temporary <code>302</code> response tells the browser where to go. The browser loads the original form directly.</li>
+              </ol>
+              <a class="text-link" href="https://github.com/pransh-py/url_shortner/blob/main/src/url_shortener/redirector/resolver.py">Read the resolver <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+            </article>
+            <article id="decisions" tabindex="-1">
+              <h3>Why split the APIs and Redis?</h3>
+              <p>One shared link can lead to thousands of lookups. You only need to create it once. The services have different jobs and different database permissions.</p>
+              <dl>
+                <dt>Two FastAPI services</dt><dd>The management API can write links. The redirector only reads a restricted PostgreSQL view. It can serve a cached link even when the database is temporarily unavailable.</dd>
+                <dt>Two Redis instances</dt><dd>One Redis instance can discard cached links to free memory. The other keeps rate counters for both services. If counters are unavailable, we pause creation and let redirects continue.</dd>
+                <dt>One host</dt><dd>Docker Compose keeps the deployment small. Both services still depend on one EC2 instance. A host outage affects them together.</dd>
+              </dl>
+              <a class="text-link" href="https://github.com/pransh-py/url_shortner/tree/main/infra/compose/redis">Compare Redis settings <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+            </article>
+            <article id="stack" tabindex="-1">
+              <h3>What runs the site?</h3>
+              <dl class="stack">
+                <dt>HTML, CSS and JavaScript</dt><dd>The browser handles expiry in local time, sends the form and copies the result.</dd>
+                <dt>Caddy and FastAPI</dt><dd>Caddy handles HTTPS and host routing. Two Python applications serve creation and redirects.</dd>
+                <dt>PostgreSQL and Redis</dt><dd>PostgreSQL holds links and daily quotas. Redis keeps short-lived copies and minute counters.</dd>
+                <dt>Amazon SQS and Python</dt><dd>A worker reads queued events and updates daily redirect totals.</dd>
+                <dt>Docker Compose on AWS</dt><dd>GitHub Actions publishes a tested image to ECR. Systems Manager deploys it to EC2 in Mumbai.</dd>
+              </dl>
+              <a class="text-link" href="https://github.com/pransh-py/url_shortner/blob/main/compose.production.yaml">View production Compose <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+            </article>
+            <article id="analytics" tabindex="-1">
+              <h3>Why count redirects in the background?</h3>
+              <p>Visitors should reach the destination without waiting for a statistics update. The orange arrows in the drawing show the work that can happen separately.</p>
+              <dl>
+                <dt>Queue the event</dt><dd>After a successful GET, the redirect service buffers a small event for Amazon SQS. HEAD requests don’t count.</dd>
+                <dt>Count it once</dt><dd>The worker checks the event ID, updates daily totals in PostgreSQL and acknowledges the message after the transaction commits. Repeated failures go to a dead-letter queue.</dd>
+                <dt>Understand the number</dt><dd>Totals can lag, include bots and miss events if the buffer fills. They count recorded redirects, so one visitor can count more than once.</dd>
+              </dl>
+              <a class="text-link" href="https://github.com/pransh-py/url_shortner/blob/main/src/url_shortener/worker/consumer.py">Read the worker <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+            </article>
+            <article id="releases" tabindex="-1">
+              <h3>How does a change go live?</h3>
+              <p>Every push to <code>main</code> starts a GitHub Actions run. Pull requests run the checks without deploying to production.</p>
+              <ol class="steps">
+                <li><strong>Test and build.</strong> GitHub runs unit and integration tests, validates Compose and builds an ARM64 Docker image.</li>
+                <li><strong>Publish.</strong> GitHub gets temporary AWS credentials through OpenID Connect. It pushes the tested image to Amazon ECR and verifies its fingerprint.</li>
+                <li><strong>Deploy.</strong> Systems Manager asks EC2 to start that exact image. A failed service health check during the switch triggers a return to the previous image. Database changes require a separate compatibility check.</li>
+              </ol>
+              <a class="text-link" href="https://github.com/pransh-py/url_shortner/actions/workflows/ci.yml">See deployment runs <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+            </article>
+            <article id="limits" tabindex="-1">
+              <h3>When does a short link stop working?</h3>
+              <p>Choose a date and time in your local time zone. The API saves it in UTC. Leave expiry empty to create a link without a scheduled end.</p>
+              <dl>
+                <dt>Expiry takes priority</dt><dd>Redis keeps a copy for at most 60 seconds. If the link expires in 10 seconds, the copy expires then too. Opening it again never extends the deadline.</dd>
+                <dt>Public creation limits</dt><dd>Default limits allow 10 attempts per IP and 60 across the site per minute. PostgreSQL enforces a separate daily allowance of 1,000 successful public links, shared across visitors.</dd>
+                <dt>Sharing safely</dt><dd>Anyone with the short link can open it while it is active. Public links cannot be edited from this page. Avoid sharing private access links.</dd>
+              </dl>
+              <a class="text-link" href="https://github.com/pransh-py/url_shortner/blob/main/src/url_shortener/api/public_links.py">Inspect the public API <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
+  <footer class="closing" id="contribute">
+    <div class="wrap">
+      <div class="contribute">
+        <h2>Build <em>url-ly.in</em> with me.</h2>
+        <a class="button primary" href="https://github.com/pransh-py/url_shortner/blob/main/CONTRIBUTING.md"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12c0 5.303 3.438 9.8 8.205 11.385c.6.113.82-.258.82-.577c0-.285-.01-1.04-.015-2.04c-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729c1.205.084 1.838 1.236 1.838 1.236c1.07 1.835 2.809 1.305 3.495.998c.108-.776.417-1.305.76-1.605c-2.665-.3-5.466-1.332-5.466-5.93c0-1.31.465-2.38 1.235-3.22c-.135-.303-.54-1.523.105-3.176c0 0 1.005-.322 3.3 1.23c.96-.267 1.98-.399 3-.405c1.02.006 2.04.138 3 .405c2.28-1.552 3.285-1.23 3.285-1.23c.645 1.653.24 2.873.12 3.176c.765.84 1.23 1.91 1.23 3.22c0 4.61-2.805 5.625-5.475 5.92c.42.36.81 1.096.81 2.22c0 1.606-.015 2.896-.015 3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg> Contribute on GitHub <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+      </div>
+      <div class="credits">
+        <a class="brand" href="/#top">url-ly.in</a>
+        <p>Created by <a href="https://github.com/pransh-py">@pransh-py</a></p>
+        <a class="text-link" href="https://github.com/pransh-py/url_shortner/issues">Report an issue <svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20"><path fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" d="M7 7h10v10M7 17L17 7"/></svg></a>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>
