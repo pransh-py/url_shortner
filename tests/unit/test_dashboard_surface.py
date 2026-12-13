@@ -23,6 +23,17 @@ def test_web_shell_headers_and_host_boundary():
             detail: "text/html",
             "/assets/app.js": "text/javascript",
             "/assets/app.css": "text/css",
+            "/assets/architecture.svg": "image/svg+xml",
+            "/assets/architecture-mobile.svg": "image/svg+xml",
+            "/assets/architecture.excalidraw": "application/octet-stream",
+            "/assets/aws.svg": "image/svg+xml",
+            "/assets/aws-mobile.svg": "image/svg+xml",
+            "/assets/aws.excalidraw": "application/octet-stream",
+            "/assets/horizon.webp": "image/webp",
+            "/assets/sky.js": "text/javascript",
+            "/assets/fonts/epilogue.woff2": "font/woff2",
+            "/assets/motion/motion.js": "text/javascript",
+            "/assets/site.js": "text/javascript",
         }
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url=settings.app_origin
@@ -53,6 +64,10 @@ def test_web_shell_headers_and_host_boundary():
                 "/assets/%2e%2e/app.py",
                 "/assets/%2e%2e%2fapp.js",
                 "/assets/app.js/anything",
+                "/assets/fonts/../index.html",
+                "/assets/mark.svg",
+                "/assets/fonts/epilogue-license.txt",
+                "/assets/motion/not-a-module.js",
             ):
                 assert (await client.get(path)).status_code == 404, path
             session = await client.get("/api/v1/session")
