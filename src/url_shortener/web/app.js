@@ -178,7 +178,6 @@ function showSignIn(message = "", focus = false) {
   el("dashboard-view").classList.toggle("public-view", publicHome);
   el("my-links-panel").hidden = true;
   el("public-intro").hidden = !publicHome;
-  el("public-note").hidden = !publicHome;
   el("sign-in-intro").textContent = features.github_sign_in_enabled
     ? "Sign in to see your links and change their settings."
     : "Link management requires an account. Sign-in is currently unavailable.";
@@ -600,7 +599,6 @@ async function boot() {
     el("dashboard-view").classList.remove("public-view");
     el("my-links-panel").hidden = DETAIL.test(location.pathname);
     el("public-intro").hidden = true;
-    el("public-note").hidden = true;
     const returnPath = takeReturnPath();
     if (location.pathname === "/" && returnPath && returnPath !== "/") {
       location.replace(returnPath);

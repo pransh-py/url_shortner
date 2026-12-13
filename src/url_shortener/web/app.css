@@ -181,7 +181,6 @@ h1 em { white-space:nowrap; font-size:1.21em; font-synthesis:none; color:#a7d9ff
 .presets button { background:#ffffff0a; padding-inline:14px; color:#d8ebff }
 .hint,.status,.field-error { font-size:14px; line-height:1.6; color:var(--muted) }
 .hint,.status:not(:empty),.field-error:not(:empty) { margin-top:10px }
-#public-note { margin-top:23px; color:#e8f3ff; text-shadow:0 1px 5px #020c1f; font-size:13px; letter-spacing:.005em }
 .field-error { color:var(--negative) }
 .result { padding:3px 7px }
 #result-url { color:#c3e7ff; font:500 clamp(16px,2vw,21px) var(--font-mono) }
@@ -361,7 +360,6 @@ body:has(#detail-view:not([hidden])) .section { display:none }
   .date-entry input { min-width:100%; height:49px }
   .date-entry .button { width:100% }
   .hero:has(#expiry-options:not([hidden]))::before { background-size:auto,185% 430px }
-  #public-note { font-size:12px; max-width:270px; margin:18px auto 0; text-wrap:balance }
   .result { padding-inline:2px }
   .actions { flex-wrap:wrap; gap:9px }
   .result .button { flex:1; padding-inline:6px; gap:6px }
